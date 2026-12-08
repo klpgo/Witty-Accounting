@@ -9,8 +9,11 @@ import {
 } from 'react-router-dom'
 
 import {
+  checkInvoiceDraft,
   createInvoiceDraft,
   InvoiceApiError,
+  type InvoiceDraftCheck,
+  type InvoiceDraftCheckRun,
 } from '../api/invoices'
 import {
   getGlobalSettings,
@@ -23,7 +26,11 @@ import {
 } from '../api/users'
 import { getAccessToken } from '../auth/tokenStorage'
 import { useAuth } from '../auth/useAuth'
-import { formatDate } from '../utils/dateFormat'
+import {
+  formatDate,
+  formatLocalDateTime,
+  formatServicePeriod,
+} from '../utils/dateFormat'
 import { useTranslation } from '../i18n/useTranslation'
 import SystemMessage from '../components/SystemMessage'
 
@@ -47,13 +54,17 @@ function formatDateTimeLocal(
   ].join('')
 }
 
+// Vorbelegt ist der abgeschlossene Vormonat: abgerechnet wird in der Regel
+// nach Monatsende (z. B. am 08.12. für November). Das Ende ist exklusiv,
+// 01.11. 00:00 bis 01.12. 00:00 erscheint als "01.11.2026 – 30.11.2026".
+// new Date() rechnet den Jahreswechsel selbst (Januar → Dezember Vorjahr).
 function getDefaultPeriodStart(): string {
   const now = new Date()
 
   return formatDateTimeLocal(
     new Date(
       now.getFullYear(),
-      now.getMonth(),
+      now.getMonth() - 1,
       1,
       0,
       0,
@@ -67,11 +78,26 @@ function getDefaultPeriodEnd(): string {
   return formatDateTimeLocal(
     new Date(
       now.getFullYear(),
-      now.getMonth() + 1,
+      now.getMonth(),
       1,
       0,
       0,
     ),
+  )
+}
+
+// "2026-10-01T00:00:00" → Wert für <input type="datetime-local">
+function toDateTimeLocalValue(value: string): string {
+  return value.slice(0, 16)
+}
+
+function hasCheckWarnings(check: InvoiceDraftCheck | null): boolean {
+  return (
+    check !== null &&
+    (check.period_end_in_future ||
+      check.earlier_sessions > 0 ||
+      check.existing_draft_id !== null ||
+      check.overlapping_runs.length > 0)
   )
 }
 
@@ -125,6 +151,10 @@ function InvoiceDraftCreatePage() {
     errorMessage,
     setErrorMessage,
   ] = useState<string | null>(null)
+
+  // Hinweise zum Zeitraum (Prüfung im Backend)
+  const [periodCheck, setPeriodCheck] =
+    useState<InvoiceDraftCheck | null>(null)
 
   useEffect(() => {
     const accessToken = getAccessToken()
@@ -212,6 +242,61 @@ function InvoiceDraftCreatePage() {
     }
   }, [navigate, signOut])
 
+  useEffect(() => {
+    const userId = Number(selectedUserId)
+
+    if (
+      !Number.isInteger(userId) ||
+      userId <= 0 ||
+      servicePeriodStart === '' ||
+      servicePeriodEnd === '' ||
+      servicePeriodStart >= servicePeriodEnd
+    ) {
+      setPeriodCheck(null)
+      return
+    }
+
+    const accessToken = getAccessToken()
+
+    if (accessToken === null) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    // erst prüfen, wenn die Eingabe kurz ruht
+    const timer = window.setTimeout(() => {
+      checkInvoiceDraft(
+        accessToken,
+        {
+          user_id: userId,
+          service_period_start: servicePeriodStart,
+          service_period_end: servicePeriodEnd,
+        },
+        controller.signal,
+      )
+        .then(setPeriodCheck)
+        .catch(() => {
+          // Hinweise sind optional; Fehler zeigt spätestens das Anlegen
+          if (!controller.signal.aborted) {
+            setPeriodCheck(null)
+          }
+        })
+    }, 400)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [selectedUserId, servicePeriodStart, servicePeriodEnd])
+
+  function applyRunPeriod(run: InvoiceDraftCheckRun): void {
+    setServicePeriodStart(toDateTimeLocalValue(run.period_start))
+    setServicePeriodEnd(toDateTimeLocalValue(run.period_end))
+    // die automatische Abrechnung berechnet die Grundgebühr anteilig
+    setProrateBaseFee(true)
+  }
+
   const billingStartDateTime =
     billingStartDate === null
       ? null
@@ -256,6 +341,13 @@ function InvoiceDraftCreatePage() {
       setErrorMessage(
         t('draft.beforeBillingStart'),
       )
+      return
+    }
+
+    if (
+      hasCheckWarnings(periodCheck) &&
+      !window.confirm(t('draft.check.confirm'))
+    ) {
       return
     }
 
@@ -458,6 +550,75 @@ function InvoiceDraftCreatePage() {
                     {t('draft.billingStart.change')}
                   </Link>
                 )}
+              </div>
+            )}
+
+            {periodCheck !== null &&
+              hasCheckWarnings(periodCheck) && (
+              <div
+                className="billing-start-notice billing-start-notice-warning"
+                role="note"
+              >
+                <strong>{t('draft.check.title')}</strong>
+
+                <ul className="draft-check-list">
+                  {periodCheck.period_end_in_future && (
+                    <li>{t('draft.check.periodOpen')}</li>
+                  )}
+
+                  {periodCheck.earlier_sessions > 0 && (
+                    <li>
+                      {t('draft.check.earlierSessions', {
+                        count: periodCheck.earlier_sessions,
+                        date: formatLocalDateTime(
+                          periodCheck.earliest_earlier_session_end,
+                        ),
+                      })}
+                    </li>
+                  )}
+
+                  {periodCheck.existing_draft_id !== null && (
+                    <li>
+                      {t('draft.check.existingDraft')}{' '}
+                      <Link
+                        to={`/invoices/${periodCheck.existing_draft_id}`}
+                      >
+                        {t('draft.check.openDraft', {
+                          id: periodCheck.existing_draft_id,
+                        })}
+                      </Link>
+                    </li>
+                  )}
+
+                  {periodCheck.overlapping_runs.map((run) => (
+                    <li key={run.id}>
+                      {t(
+                        run.same_period
+                          ? 'draft.check.runSamePeriod'
+                          : 'draft.check.runOverlap',
+                        {
+                          period: formatServicePeriod(
+                            run.period_start,
+                            run.period_end,
+                          ),
+                        },
+                      )}
+
+                      {!run.same_period && (
+                        <button
+                          className="button button-secondary draft-check-apply"
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            applyRunPeriod(run)
+                          }}
+                        >
+                          {t('draft.check.applyRunPeriod')}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 

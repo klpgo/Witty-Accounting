@@ -1,5 +1,35 @@
 # Release notes
 
+## Unreleased
+
+### Changes
+
+- **Regenerate draft.** A draft that is wrong because of the underlying data
+  (e.g. a card assigned to the wrong customer) can be recreated in one step
+  for the same customer and service period after the data has been fixed.
+  Drafts of automatic billing stay part of their run and are sent to the
+  customer for review again (drafts on hold stay on hold). If the new draft
+  cannot be created, the previous one stays unchanged.
+- **Warning when deleting a draft of automatic billing**, with
+  **Regenerate** as the alternative.
+- **Cancelled invoices are marked.** In the invoice list, a cancelled
+  invoice shows the status **Cancelled**, a struck-through amount and a link
+  to its cancellation invoice; a cancellation invoice links to the invoice
+  it cancels. An invoice with a cancellation draft shows
+  **Cancellation pending** (administrators only). The invoice detail page
+  shows the same links.
+- **Notes before creating a draft manually:** period not ended yet, open
+  charging sessions before the period, an existing draft of the customer in
+  the period, or an overlapping automatic billing run (with **Use the run's
+  period**). Witty asks for confirmation before creating the draft.
+
+### Fixes
+
+- **Create draft suggests the previous month.** Until now the form
+  suggested the current month, so a draft created on 8 December covered
+  December: the service period was wrong and the base fee of December was
+  billed together with the November charging sessions.
+
 ## 2.5.0 2026-11-19
 
 ### Changes

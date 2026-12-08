@@ -1,4 +1,5 @@
 import logging
+from dataclasses import asdict
 from datetime import date
 from typing import Annotated
 
@@ -25,9 +26,6 @@ from app.auth import (
 from app.models.global_settings import GlobalSettings
 from app.models.invoice import Invoice
 from app.models.user import User
-from app.models.monthly_base_fee_charge import (
-    MonthlyBaseFeeCharge,
-)
 from app.schemas.invoice import (
     InvoiceDraftCreate,
     InvoiceFinalizeRequest,
@@ -39,8 +37,11 @@ from app.schemas.invoice import (
 from app.schemas.invoice import (
     InvoiceCancellationCreate,
     InvoiceCancellationFinalize,
+    InvoiceDraftCheckResponse,
     InvoiceDraftCreate,
+    InvoiceDraftRegenerate,
     InvoiceEmailResponse,
+    InvoiceRegenerateResponse,
     InvoiceFinalizeRequest,
     InvoiceInquiryResponse,
     InvoiceRange,
@@ -74,6 +75,13 @@ from app.services.invoicing import (
     finalize_invoice,
     InvoiceDraftError,
     InvoiceItemStateError,
+)
+
+from app.services.invoice_draft_guard import (
+    InvoiceRegenerateStateError,
+    check_draft_period,
+    regenerate_invoice_draft,
+    release_draft_base_fees,
 )
 
 from app.services.invoice_archive import (
@@ -142,15 +150,43 @@ def to_invoice_response(
     invoice: Invoice,
     current_user: User,
 ) -> InvoiceResponse:
+    return build_invoice_response(
+        db,
+        invoice,
+        is_admin=current_user.is_admin,
+    )
+
+
+def build_invoice_response(
+    db: Session,
+    invoice: Invoice,
+    *,
+    is_admin: bool,
+) -> InvoiceResponse:
     response = InvoiceResponse.model_validate(invoice)
     updates: dict[str, object] = {}
 
     if invoice.status == "draft" and invoice.review_status is not None:
         updates["review_contact_email"] = notification_address(db)
 
-    if not current_user.is_admin:
+    if not is_admin:
         # technische Fehlermeldungen nur für Administratoren
         updates["notification_error"] = None
+
+    original = invoice.original_invoice
+
+    if original is not None:
+        updates["original_invoice_number"] = original.invoice_number
+
+    cancellation = invoice.cancellation_invoice
+
+    # Storno-Entwürfe sehen nur Administratoren
+    if cancellation is not None and (
+        is_admin or cancellation.status == "finalized"
+    ):
+        updates["cancellation_invoice_id"] = cancellation.id
+        updates["cancellation_invoice_number"] = cancellation.invoice_number
+        updates["cancellation_status"] = cancellation.status
 
     return response.model_copy(update=updates) if updates else response
 
@@ -212,7 +248,9 @@ def list_invoices(
     statement = (
         select(Invoice)
         .options(
-            selectinload(Invoice.items)
+            selectinload(Invoice.items),
+            selectinload(Invoice.original_invoice),
+            selectinload(Invoice.cancellation_invoice),
         )
         # Neueste oben: Entwürfe (noch ohne Rechnungsdatum) zuerst,
         # dann nach Rechnungsdatum absteigend. "IS NULL DESC" statt
@@ -306,7 +344,7 @@ def create_draft(
     except InvalidDueDateError as exc:
         raise HTTPException(
             status_code=(
-                status.HTTP_422_UNPROCESSABLE_ENTITY
+                status.HTTP_422_UNPROCESSABLE_CONTENT
             ),
             detail=str(exc),
         ) from exc
@@ -314,7 +352,7 @@ def create_draft(
     except InvalidServicePeriodError as exc:
         raise HTTPException(
             status_code=(
-                status.HTTP_422_UNPROCESSABLE_ENTITY
+                status.HTTP_422_UNPROCESSABLE_CONTENT
             ),
             detail=str(exc),
         ) from exc
@@ -330,6 +368,106 @@ def create_draft(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/drafts/check",
+    response_model=InvoiceDraftCheckResponse,
+    dependencies=[Depends(require_admin)],
+)
+def check_draft(
+    payload: InvoiceDraftCreate,
+    db: Annotated[
+        Session,
+        Depends(get_db),
+    ],
+) -> InvoiceDraftCheckResponse:
+    """Hinweise zum Leistungszeitraum vor dem manuellen Anlegen."""
+    if payload.service_period_start >= payload.service_period_end:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The end of the service period must be after its start.",
+        )
+
+    result = check_draft_period(
+        db,
+        user_id=payload.user_id,
+        service_period_start=payload.service_period_start,
+        service_period_end=payload.service_period_end,
+    )
+    # nur gelesen
+    db.rollback()
+
+    return InvoiceDraftCheckResponse.model_validate(
+        asdict(result)
+    )
+
+
+@router.post(
+    "/{invoice_id}/regenerate",
+    response_model=InvoiceRegenerateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+def regenerate_draft(
+    invoice_id: int,
+    db: Annotated[
+        Session,
+        Depends(get_db),
+    ],
+    current_user: Annotated[
+        User,
+        Depends(get_current_user),
+    ],
+    payload: InvoiceDraftRegenerate | None = None,
+) -> InvoiceRegenerateResponse:
+    """
+    Entwurf löschen und mit demselben Kunden und Leistungszeitraum neu
+    erstellen, z. B. nach einer korrigierten Kartenzuordnung.
+    """
+    try:
+        result = regenerate_invoice_draft(
+            db,
+            invoice_id,
+            prorate_base_fee=(
+                payload.prorate_base_fee
+                if payload is not None
+                else None
+            ),
+        )
+
+    except InvoiceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    except InvalidServicePeriodError as exc:
+        raise HTTPException(
+            status_code=(
+                status.HTTP_422_UNPROCESSABLE_CONTENT
+            ),
+            detail=str(exc),
+        ) from exc
+
+    except (
+        InvoiceRegenerateStateError,
+        InvoiceDraftError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    return InvoiceRegenerateResponse(
+        invoice=to_invoice_response(
+            db,
+            result.invoice,
+            current_user,
+        ),
+        previous_invoice_id=result.previous_invoice_id,
+        review_notified=result.review_notified,
+    )
 
 
 @router.post(
@@ -499,24 +637,9 @@ def delete_invoice_draft(
         )
 
     try:
-        base_fee_charges = list(
-            db.scalars(
-                select(MonthlyBaseFeeCharge)
-                .where(
-                    MonthlyBaseFeeCharge.invoice_id
-                    == invoice.id
-                )
-                .with_for_update()
-            ).all()
-        )
-
-        for base_fee_charge in base_fee_charges:
-            base_fee_charge.invoice_id = None
-            base_fee_charge.invoiced = False
-
         # Der Foreign Key der Grundgebühr verwendet
         # ON DELETE RESTRICT. Daher zuerst freigeben.
-        db.flush()
+        release_draft_base_fees(db, invoice)
 
         db.delete(invoice)
         db.commit()
@@ -711,13 +834,16 @@ def create_invoice_cancellation(
         Session,
         Depends(get_db),
     ],
-) -> Invoice:
+) -> InvoiceResponse:
     try:
-        return create_cancellation_draft(
+        cancellation = create_cancellation_draft(
             db,
             original_invoice_id=invoice_id,
             reason=payload.reason,
         )
+
+        # mit Nummer der stornierten Rechnung (nur Administratoren)
+        return build_invoice_response(db, cancellation, is_admin=True)
 
     except InvoiceCancellationNotFoundError as exc:
         raise HTTPException(
@@ -753,7 +879,7 @@ def finalize_invoice_cancellation(
         Session,
         Depends(get_db),
     ],
-) -> Invoice:
+) -> InvoiceResponse:
     try:
         cancellation = finalize_cancellation(
             db,
@@ -768,7 +894,7 @@ def finalize_invoice_cancellation(
 
         db.refresh(cancellation)
 
-        return cancellation
+        return build_invoice_response(db, cancellation, is_admin=True)
 
     except InvoiceCancellationNotFoundError as exc:
         raise HTTPException(

@@ -140,6 +140,8 @@ ERROR_MESSAGES: dict[str, str] = {
     # Rechnungen (Routen)
     "invoice.notFound": "Invoice {id} was not found.",
     "invoice.onlyDraftDeletable": "Only a draft can be deleted.",
+    "invoice.onlyDraftRegenerable": "Only an invoice draft can be regenerated.",
+    "invoice.regenerateNoCustomer": "The draft has no customer and cannot be regenerated.",
     "invoice.draftPdfOnlyDrafts": "Only invoice drafts can be shown as a draft PDF.",
     "invoice.finalizedArchiveFailed": "The invoice was finalized, but PDF archiving failed: {error}",
     "invoice.noArchivedPdf": "No PDF has been archived for this invoice yet.",

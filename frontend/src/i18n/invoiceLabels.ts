@@ -49,8 +49,29 @@ export function reviewStatusLabel(t: Translate, reviewStatus: string): string {
 /** Badge (Text und CSS-Klasse) für Rechnungslisten und Detailseite */
 export function invoiceBadge(
   t: Translate,
-  invoice: { status: string; review_status: string | null },
+  invoice: {
+    status: string
+    review_status: string | null
+    cancellation_status?: string | null
+  },
 ): { label: string; className: string } {
+  // Rechnung mit Stornorechnung
+  if (invoice.status === 'finalized') {
+    if (invoice.cancellation_status === 'finalized') {
+      return {
+        label: t('invoice.status.cancelled'),
+        className: 'status-badge status-cancelled',
+      }
+    }
+
+    if (invoice.cancellation_status === 'draft') {
+      return {
+        label: t('invoice.status.cancellationDraft'),
+        className: 'status-badge status-hold',
+      }
+    }
+  }
+
   if (invoice.status === 'draft' && invoice.review_status !== null) {
     return {
       label: reviewStatusLabel(t, invoice.review_status),

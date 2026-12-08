@@ -2021,3 +2021,81 @@ def test_since_limits_invoices_but_keeps_drafts(
     response = client.get("/api/invoices/range")
     assert response.status_code == 200
     assert response.json() == {"oldest_issue_date": "2025-02-03"}
+
+
+def test_list_links_invoice_and_cancellation(
+    client: TestClient,
+    database_session: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        settings,
+        "invoice_pdf_archive_dir",
+        tmp_path,
+    )
+
+    user, _ = create_billable_session(database_session)
+
+    original_id = client.post(
+        "/api/invoices/drafts",
+        json={
+            "user_id": user.id,
+            "service_period_start": "2026-06-01T00:00:00",
+            "service_period_end": "2026-07-01T00:00:00",
+        },
+    ).json()["id"]
+
+    finalized = client.post(
+        f"/api/invoices/{original_id}/finalize",
+        json={"issue_date": "2026-07-05"},
+    )
+    assert finalized.status_code == 200
+    original_number = finalized.json()["invoice_number"]
+
+    created = client.post(
+        f"/api/invoices/{original_id}/cancellations",
+        json={"reason": "Fehlerhafte Abrechnung"},
+    )
+    assert created.status_code == 201
+    assert created.json()["original_invoice_number"] == original_number
+    cancellation_id = created.json()["id"]
+
+    def by_id() -> dict[int, dict]:
+        response = client.get("/api/invoices")
+        assert response.status_code == 200
+        return {invoice["id"]: invoice for invoice in response.json()}
+
+    listed = by_id()
+
+    # Storno im Entwurf: an der Rechnung sichtbar (Administrator)
+    assert listed[original_id]["cancellation_invoice_id"] == cancellation_id
+    assert listed[original_id]["cancellation_invoice_number"] is None
+    assert listed[original_id]["cancellation_status"] == "draft"
+    assert listed[cancellation_id]["original_invoice_number"] == (
+        original_number
+    )
+    assert listed[cancellation_id]["cancellation_invoice_id"] is None
+
+    finalized_cancellation = client.post(
+        f"/api/invoices/{cancellation_id}/cancellation/finalize",
+        json={"issue_date": "2026-07-06"},
+    )
+    assert finalized_cancellation.status_code == 200
+    assert finalized_cancellation.json()["original_invoice_number"] == (
+        original_number
+    )
+
+    listed = by_id()
+
+    assert listed[original_id]["cancellation_status"] == "finalized"
+    assert listed[original_id]["cancellation_invoice_number"] == (
+        finalized_cancellation.json()["invoice_number"]
+    )
+    assert listed[original_id]["cancellation_invoice_number"].startswith(
+        "ST-"
+    )
+
+    detail = client.get(f"/api/invoices/{cancellation_id}")
+    assert detail.status_code == 200
+    assert detail.json()["original_invoice_number"] == original_number

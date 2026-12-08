@@ -195,8 +195,17 @@ function InvoicesPage() {
                 </thead>
 
                 <tbody>
-                  {invoices.map((invoice) => (
-                    <tr key={invoice.id}>
+                  {invoices.map((invoice) => {
+                    const isCancelled =
+                      invoice.cancellation_status === 'finalized'
+
+                    return (
+                    <tr
+                      key={invoice.id}
+                      className={
+                        isCancelled ? 'invoice-row-cancelled' : undefined
+                      }
+                    >
                       <td>
                         <Link
                           className="table-link"
@@ -207,6 +216,39 @@ function InvoicesPage() {
                               id: invoice.id,
                             })}
                         </Link>
+
+                        {invoice.document_type === 'cancellation' &&
+                          invoice.original_invoice_id !== null && (
+                          <span className="invoice-link-note">
+                            {t('invoices.cancellationOf')}{' '}
+                            <Link
+                              to={`/invoices/${invoice.original_invoice_id}`}
+                            >
+                              {invoice.original_invoice_number ??
+                                t('common.draftNumber', {
+                                  id: invoice.original_invoice_id,
+                                })}
+                            </Link>
+                          </span>
+                        )}
+
+                        {invoice.cancellation_invoice_id !== null && (
+                          <span className="invoice-link-note">
+                            {t(
+                              isCancelled
+                                ? 'invoices.cancelledBy'
+                                : 'invoices.cancellationDraftBy',
+                            )}{' '}
+                            <Link
+                              to={`/invoices/${invoice.cancellation_invoice_id}`}
+                            >
+                              {invoice.cancellation_invoice_number ??
+                                t('common.draftNumber', {
+                                  id: invoice.cancellation_invoice_id,
+                                })}
+                            </Link>
+                          </span>
+                        )}
                       </td>
 
                       <td>
@@ -243,14 +285,21 @@ function InvoicesPage() {
                         )}
                       </td>
 
-                      <td className="table-number">
+                      <td
+                        className={
+                          isCancelled
+                            ? 'table-number invoice-amount-cancelled'
+                            : 'table-number'
+                        }
+                      >
                         {formatCurrency(
                           invoice.total_gross,
                           invoice.currency,
                         )}
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

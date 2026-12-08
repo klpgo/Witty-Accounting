@@ -16,6 +16,26 @@ class InvoiceDraftCreate(BaseModel):
     prorate_base_fee: bool = False
 
 
+class InvoiceDraftRegenerate(BaseModel):
+    # leer: wie beim bisherigen Entwurf (automatische Abrechnung: anteilig)
+    prorate_base_fee: bool | None = None
+
+
+class InvoiceDraftCheckRun(BaseModel):
+    id: int
+    period_start: datetime
+    period_end: datetime
+    same_period: bool
+
+
+class InvoiceDraftCheckResponse(BaseModel):
+    period_end_in_future: bool
+    earlier_sessions: int
+    earliest_earlier_session_end: datetime | None
+    existing_draft_id: int | None
+    overlapping_runs: list[InvoiceDraftCheckRun]
+
+
 class InvoiceFinalizeRequest(BaseModel):
     issue_date: date | None = None
     due_date: date | None = None
@@ -115,6 +135,15 @@ class InvoiceResponse(BaseModel):
     # Prüfung gesetzt)
     review_contact_email: str | None = None
 
+    # Verknüpfung Rechnung <-> Storno (für Übersicht und Detailseite).
+    # Bei einer Stornorechnung: Nummer der stornierten Rechnung.
+    original_invoice_number: str | None = None
+    # Bei einer Rechnung: zugehörige Stornorechnung (Entwurf nur für
+    # Administratoren)
+    cancellation_invoice_id: int | None = None
+    cancellation_invoice_number: str | None = None
+    cancellation_status: str | None = None
+
     items: list[InvoiceItemResponse]
 
     @computed_field
@@ -122,6 +151,12 @@ class InvoiceResponse(BaseModel):
     def notification_error_code(self) -> dict[str, Any] | None:
         """Code zur Meldung, damit die Oberfläche sie übersetzen kann."""
         return message_code(self.notification_error)
+
+
+class InvoiceRegenerateResponse(BaseModel):
+    invoice: InvoiceResponse
+    previous_invoice_id: int
+    review_notified: bool
 
 
 class InvoiceInquiryResponse(BaseModel):

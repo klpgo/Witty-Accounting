@@ -169,6 +169,14 @@ the invoice** it appears on the invoice below the phone number.
 
 Click **Save settings**.
 
+**Invoice numbers** are built from the internal document number, which
+every draft gets when it is created – including drafts that are deleted or
+regenerated and cancellation drafts. The numbers are unique and ascending,
+but can have gaps (e.g. `RE-2026-000003`, then `RE-2026-000005`). Each
+gap is explained by a draft that was never finalized or by a cancellation.
+Cancellation invoices have their own sequence without gaps
+(`ST-2026-000001`, …).
+
 **Without VAT (small business):** with **Show VAT** turned off, new invoices
 contain no VAT: no VAT column, no VAT line, the invoice amount is the sum of
 the items. The VAT rates disappear from the settings and from the energy
@@ -519,7 +527,8 @@ A JSON file created with the `hager-fetch` tool can be imported the same way.
 2. **Create drafts.** Under **Invoices → Create draft**, select the user and
    the service period and click **Create draft**. The period end is
    exclusive: for September enter 1 September 00:00 to 1 October 00:00. The
-   form suggests the current month. The draft contains all billable
+   form suggests the previous month (on 8 December: 1 November 00:00 to
+   1 December 00:00). The draft contains all billable
    charging sessions, the monthly base fees and, for postal delivery, the
    postage.
 
@@ -530,6 +539,27 @@ A JSON file created with the `hager-fetch` tool can be imported the same way.
    only after the invoice of their month – are included in the next draft
    with their actual date. Sessions that started before the billing start
    date are never billed.
+
+   While you fill in the form, Witty checks the period and shows notes
+   before the draft is created: the period has not ended yet (base fees of
+   the running month would be billed), open charging sessions end before the
+   period (they would still be included), the customer already has a draft
+   in the period, or an automatic billing run covers the period. For a
+   partly overlapping run, **Use the run's period** takes over its period
+   and the pro-rata base fee. If there are notes, Witty asks for confirmation
+   before creating the draft.
+
+   **Correcting a draft.** If a draft is wrong because of the underlying
+   data – a card assigned to the wrong customer, a missing tariff, a session
+   to discard – fix the data and click **Regenerate draft** on the draft.
+   Witty deletes the draft and recreates it in one step for the same
+   customer and service period; if that fails, the previous draft stays
+   unchanged. A draft of automatic billing stays part of its run: the
+   customer receives a new review email and the review period starts again
+   (a draft on hold stays on hold, without an email). Deleting a draft of
+   automatic billing shows a warning and offers **Regenerate** instead,
+   because the run does not bill that customer again and a manual draft is
+   not sent for review.
 3. **Finalize.** Open the draft, check it and click
    **Finalize invoice bindingly**. The invoice receives its number, becomes
    unchangeable and is archived as PDF. Invoices are created in the language
@@ -596,7 +626,9 @@ the next service period and the customers who would get a draft.
    is asked to contact the issuer by email; the issuer receives an email
    "Invoice draft put on hold". After clarifying, open the draft and either
    finalize it – with **Notify the customer by email** checked, the invoice is
-   sent right away – or delete it and create a corrected draft manually.
+   sent right away – or correct the data (e.g. the card assignment) and
+   click **Regenerate draft**. The draft stays on hold; finalize it yourself
+   afterwards.
 4. **Finalization.** When the review period has passed (day of creation +
    review period, at the configured time), all drafts still under review are
    finalized: invoice number,

@@ -78,6 +78,13 @@ export interface Invoice {
   notification_error_code: ApiErrorDescriptor | null
   // Kontaktadresse für Nachfragen (nur bei Entwürfen zur Prüfung)
   review_contact_email: string | null
+  // Verknüpfung Rechnung <-> Storno
+  // Stornorechnung: Nummer der stornierten Rechnung
+  original_invoice_number: string | null
+  // Rechnung: zugehörige Stornorechnung (Entwurf nur für Administratoren)
+  cancellation_invoice_id: number | null
+  cancellation_invoice_number: string | null
+  cancellation_status: string | null
   items: InvoiceItem[]
 }
 
@@ -322,6 +329,86 @@ export async function createInvoiceDraft(
   }
 
   return (await response.json()) as Invoice
+}
+
+export interface InvoiceDraftCheckRun {
+  id: number
+  period_start: string
+  period_end: string
+  // gleicher Zeitraum wie der Entwurf
+  same_period: boolean
+}
+
+// Hinweise zum Leistungszeitraum vor dem manuellen Anlegen
+export interface InvoiceDraftCheck {
+  // Zeitraum noch nicht abgeschlossen
+  period_end_in_future: boolean
+  // offene Ladevorgänge, die vor dem Zeitraum enden (kämen trotzdem in
+  // den Entwurf)
+  earlier_sessions: number
+  earliest_earlier_session_end: string | null
+  existing_draft_id: number | null
+  overlapping_runs: InvoiceDraftCheckRun[]
+}
+
+export async function checkInvoiceDraft(
+  accessToken: string,
+  payload: InvoiceDraftCreate,
+  signal?: AbortSignal,
+): Promise<InvoiceDraftCheck> {
+  const response = await fetch(
+    `${API_BASE_URL}/invoices/drafts/check`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  )
+
+  if (!response.ok) {
+    throw new InvoiceApiError(
+      await readApiError(response),
+      response.status,
+    )
+  }
+
+  return (await response.json()) as InvoiceDraftCheck
+}
+
+export interface InvoiceRegenerateResponse {
+  invoice: Invoice
+  previous_invoice_id: number
+  // Prüf-E-Mail an den Kunden versendet
+  review_notified: boolean
+}
+
+// Entwurf mit demselben Kunden und Zeitraum neu erstellen
+export async function regenerateInvoiceDraft(
+  accessToken: string,
+  invoiceId: number,
+): Promise<InvoiceRegenerateResponse> {
+  const response = await fetch(
+    `${API_BASE_URL}/invoices/${invoiceId}/regenerate`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  )
+
+  if (!response.ok) {
+    throw new InvoiceApiError(
+      await readApiError(response),
+      response.status,
+    )
+  }
+
+  return (await response.json()) as InvoiceRegenerateResponse
 }
 
 export interface InvoiceFinalizeRequest {

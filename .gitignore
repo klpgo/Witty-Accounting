@@ -50,3 +50,7 @@ backups/
 # Helper Scripts
 sql/
 bin/
+
+# Lokale Abkürzungen zu /srv/witty (nicht versionieren)
+/backup
+/secrets

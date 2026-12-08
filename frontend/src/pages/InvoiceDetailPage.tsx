@@ -4,6 +4,7 @@ import {
 } from 'react'
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
 } from 'react-router-dom'
@@ -16,6 +17,7 @@ import {
   InvoiceApiError,
   deleteInvoiceDraft,
   exportInvoiceSftp,
+  regenerateInvoiceDraft,
   sendInvoiceEmail,
   type Invoice,
 } from '../api/invoices'
@@ -49,9 +51,18 @@ import { useTranslation } from '../i18n/useTranslation'
 import SystemMessage from '../components/SystemMessage'
 
 
+// Hinweis nach "Entwurf neu erstellen" (über den Navigationszustand an die
+// Seite des neuen Entwurfs übergeben)
+interface RegeneratedState {
+  regeneratedFrom?: number
+  reviewNotified?: boolean
+  billingRun?: boolean
+}
+
 function InvoiceDetailPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
   const { invoiceId } = useParams()
   const { user, signOut } = useAuth()
   const isAdmin = user?.is_admin === true
@@ -87,6 +98,43 @@ function InvoiceDetailPage() {
 
   const [isDeleting, setIsDeleting] =
     useState(false)
+
+  const [isRegenerating, setIsRegenerating] =
+    useState(false)
+
+  // Warnung vor dem Löschen eines Entwurfs der automatischen Abrechnung
+  const [
+    showRunDeleteWarning,
+    setShowRunDeleteWarning,
+  ] = useState(false)
+
+  const regeneratedState =
+    (location.state ?? null) as RegeneratedState | null
+
+  const [
+    regenerateSuccessMessage,
+    setRegenerateSuccessMessage,
+  ] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (regeneratedState?.regeneratedFrom === undefined) {
+      setRegenerateSuccessMessage(null)
+      return
+    }
+
+    setRegenerateSuccessMessage(
+      t(
+        regeneratedState.billingRun !== true
+          ? 'invoiceDetail.regenerate.done'
+          : regeneratedState.reviewNotified === true
+            ? 'invoiceDetail.regenerate.doneReviewSent'
+            : 'invoiceDetail.regenerate.doneOnHold',
+        { id: regeneratedState.regeneratedFrom },
+      ),
+    )
+    // nur beim Aufruf der Seite des neuen Entwurfs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
 
   const [
     deleteErrorMessage,
@@ -717,12 +765,22 @@ function InvoiceDetailPage() {
     }
   }
 
-  async function handleDeleteDraft(): Promise<void> {
+  function handleDeleteDraft(): void {
     if (
       !isAdmin ||
       invoice === null ||
       invoice.status !== 'draft'
     ) {
+      return
+    }
+
+    // Entwurf der automatischen Abrechnung: Der Lauf rechnet den Kunden
+    // nach dem Löschen nicht erneut ab. Neu erstellen anbieten.
+    if (
+      invoice.document_type === 'invoice' &&
+      invoice.billing_run_id !== null
+    ) {
+      setShowRunDeleteWarning(true)
       return
     }
 
@@ -737,6 +795,16 @@ function InvoiceDetailPage() {
     if (!confirmed) {
       return
     }
+
+    void performDeleteDraft()
+  }
+
+  async function performDeleteDraft(): Promise<void> {
+    if (invoice === null) {
+      return
+    }
+
+    setShowRunDeleteWarning(false)
 
     const accessToken = getAccessToken()
 
@@ -783,6 +851,86 @@ function InvoiceDetailPage() {
       )
     } finally {
       setIsDeleting(false)
+    }
+  }
+
+  async function handleRegenerateDraft(
+    confirmFirst: boolean,
+  ): Promise<void> {
+    if (
+      !isAdmin ||
+      invoice === null ||
+      invoice.status !== 'draft' ||
+      invoice.document_type !== 'invoice'
+    ) {
+      return
+    }
+
+    const isRunDraft = invoice.billing_run_id !== null
+
+    if (confirmFirst) {
+      const confirmed = window.confirm(
+        t('invoiceDetail.regenerate.confirm') +
+          (isRunDraft
+            ? '\n\n' +
+              t(
+                invoice.review_status === 'on_hold'
+                  ? 'invoiceDetail.regenerate.confirmOnHold'
+                  : 'invoiceDetail.regenerate.confirmReview',
+              )
+            : ''),
+      )
+
+      if (!confirmed) {
+        return
+      }
+    }
+
+    const accessToken = getAccessToken()
+
+    if (accessToken === null) {
+      signOut()
+      navigate('/login', { replace: true })
+      return
+    }
+
+    setShowRunDeleteWarning(false)
+    setDeleteErrorMessage(null)
+    setIsRegenerating(true)
+
+    try {
+      const result = await regenerateInvoiceDraft(
+        accessToken,
+        invoice.id,
+      )
+
+      const state: RegeneratedState = {
+        regeneratedFrom: result.previous_invoice_id,
+        reviewNotified: result.review_notified,
+        billingRun: result.invoice.billing_run_id !== null,
+      }
+
+      navigate(`/invoices/${result.invoice.id}`, {
+        replace: true,
+        state,
+      })
+    } catch (error) {
+      if (
+        error instanceof InvoiceApiError &&
+        error.status === 401
+      ) {
+        signOut()
+        navigate('/login', { replace: true })
+        return
+      }
+
+      setDeleteErrorMessage(
+        error instanceof Error
+          ? error.message
+          : t('invoiceDetail.regenerate.failed'),
+      )
+    } finally {
+      setIsRegenerating(false)
     }
   }
 
@@ -849,13 +997,32 @@ function InvoiceDetailPage() {
           {t('invoiceDetail.back')}
         </Link>
 
+        {isAdmin &&
+          invoice.status === 'draft' &&
+          invoice.document_type === 'invoice' &&
+          invoice.user_id !== null && (
+          <button
+            className="button button-secondary"
+            type="button"
+            title={t('invoiceDetail.regenerate.hint')}
+            disabled={isRegenerating || isDeleting}
+            onClick={() => {
+              void handleRegenerateDraft(true)
+            }}
+          >
+            {isRegenerating
+              ? t('invoiceDetail.regenerate.running')
+              : t('invoiceDetail.regenerate.button')}
+          </button>
+        )}
+
         {isAdmin && invoice.status === 'draft' && (
           <button
             className="button button-danger"
             type="button"
-            disabled={isDeleting}
+            disabled={isDeleting || isRegenerating}
             onClick={() => {
-              void handleDeleteDraft()
+              handleDeleteDraft()
             }}
           >
             {isDeleting
@@ -1011,6 +1178,70 @@ function InvoiceDetailPage() {
           setDeleteErrorMessage(null)
         }}
       />
+
+      <SystemMessage
+        kind="success"
+        message={regenerateSuccessMessage}
+        onClose={() => {
+          setRegenerateSuccessMessage(null)
+          // Hinweis nicht nach einem Neuladen erneut zeigen
+          navigate(location.pathname, {
+            replace: true,
+            state: null,
+          })
+        }}
+      />
+
+      {showRunDeleteWarning && (
+        <section
+          className="card billing-start-notice billing-start-notice-warning detail-error"
+          role="alert"
+        >
+          <strong>
+            {t('invoiceDetail.runDelete.title')}
+          </strong>
+          <p>{t('invoiceDetail.runDelete.text')}</p>
+
+          <div className="form-actions">
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={isDeleting || isRegenerating}
+              onClick={() => {
+                setShowRunDeleteWarning(false)
+              }}
+            >
+              {t('invoiceDetail.runDelete.cancel')}
+            </button>
+
+            <button
+              className="button button-danger"
+              type="button"
+              disabled={isDeleting || isRegenerating}
+              onClick={() => {
+                void performDeleteDraft()
+              }}
+            >
+              {isDeleting
+                ? t('invoiceDetail.deleting')
+                : t('invoiceDetail.runDelete.deleteAnyway')}
+            </button>
+
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={isDeleting || isRegenerating}
+              onClick={() => {
+                void handleRegenerateDraft(false)
+              }}
+            >
+              {isRegenerating
+                ? t('invoiceDetail.regenerate.running')
+                : t('invoiceDetail.runDelete.regenerate')}
+            </button>
+          </div>
+        </section>
+      )}
 
       {isAdmin &&
         invoice.status === 'finalized' &&
@@ -1224,6 +1455,33 @@ function InvoiceDetailPage() {
           />
       )}
 
+      {invoice.document_type === 'invoice' &&
+        invoice.cancellation_invoice_id !== null && (
+        <section
+          className={[
+            'card detail-section billing-start-notice',
+            invoice.cancellation_status === 'finalized'
+              ? 'billing-start-notice-warning'
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          role="note"
+        >
+          <strong>
+            {invoice.cancellation_status === 'finalized'
+              ? t('invoiceDetail.cancelledBy')
+              : t('invoiceDetail.cancellationDraftBy')}{' '}
+            <Link to={`/invoices/${invoice.cancellation_invoice_id}`}>
+              {invoice.cancellation_invoice_number ??
+                t('common.draftNumber', {
+                  id: invoice.cancellation_invoice_id,
+                })}
+            </Link>
+          </strong>
+        </section>
+      )}
+
       {invoice.document_type ===
         'cancellation' && (
         <section className="card detail-section">
@@ -1235,9 +1493,14 @@ function InvoiceDetailPage() {
             <div>
               <dt>{t('invoiceDetail.cancellation.original')}</dt>
               <dd>
-                {invoice.original_invoice_id
-                  ? `#${invoice.original_invoice_id}`
-                  : '–'}
+                {invoice.original_invoice_id ? (
+                  <Link to={`/invoices/${invoice.original_invoice_id}`}>
+                    {invoice.original_invoice_number ??
+                      `#${invoice.original_invoice_id}`}
+                  </Link>
+                ) : (
+                  '–'
+                )}
               </dd>
             </div>
 
