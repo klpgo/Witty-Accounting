@@ -225,12 +225,13 @@ def test_exports_archived_pdf_atomically_and_records_audit(
     )
 
     remote_path = (
-        "/exports/2026/RE-2026-000001.pdf"
+        "/exports/RE-2026-000001.pdf"
     )
     assert result.remote_path == remote_path
     assert fake_sftp.files == {
         remote_path: pdf_data,
     }
+    assert fake_sftp.directories == {"/exports"}
     assert fake_ssh.closed is True
     assert fake_sftp.closed is True
 
@@ -262,9 +263,8 @@ def test_does_not_overwrite_existing_remote_invoice(
     )
     fake_sftp = FakeSFTPClient()
     remote_path = (
-        "/exports/2026/RE-2026-000001.pdf"
+        "/exports/RE-2026-000001.pdf"
     )
-    fake_sftp.directories.add("/exports/2026")
     fake_sftp.files[remote_path] = b"existing"
     monkeypatch.setattr(
         invoice_export,

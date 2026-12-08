@@ -1,5 +1,14 @@
 # Release notes
 
+## 2.5.2 2026-12-08
+
+### Fixes
+
+- **SFTP export without year subfolder.** Exported PDF invoices are now
+  written directly into the configured target directory instead of a
+  subfolder per year, so import folders such as the SeedDMS drop folder can
+  delete the files after import.
+
 ## 2.5.1 2026-12-08
 
 ### Changes

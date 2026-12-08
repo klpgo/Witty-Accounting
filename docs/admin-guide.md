@@ -245,6 +245,11 @@ Verify the fingerprint independently. Both files must be readable by
 `WITTY_UID`/`WITTY_GID`. Then enter host, port, user and target directory,
 tick **Enable SFTP invoice export** and use **Test connection**.
 
+The PDF is stored directly in the target directory as
+`<invoice number>.pdf`, without a subfolder per year. The target directory
+can therefore be an import folder (e.g. the SeedDMS drop folder) whose
+software deletes the files after import.
+
 ### 2.9 Hager Cloud
 
 > **Recommendation: use a separate user with read-only access.** Witty only

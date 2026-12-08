@@ -198,7 +198,6 @@ ERROR_MESSAGES: dict[str, str] = {
     "sftp.onlyFinalized": "Only finalized invoices can be exported.",
     "sftp.numberOrDateMissing": "Invoice number or invoice date is missing.",
     "sftp.connectionFailed": "The SFTP connection could not be established. Please check host, key and known_hosts.",
-    "sftp.yearDirectoryFailed": "The year directory could not be created on the SFTP server.",
     "sftp.directoryUnreadable": "The SFTP target directory could not be read.",
     "sftp.alreadyExists": "The invoice already exists in the SFTP target directory and was not overwritten.",
     "sftp.sizeMismatch": "The transferred PDF has an unexpected size on the SFTP server.",

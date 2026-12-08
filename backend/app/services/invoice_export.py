@@ -241,22 +241,6 @@ def _require_remote_directory(
         )
 
 
-def _ensure_year_directory(
-    sftp: paramiko.SFTPClient,
-    path: str,
-) -> None:
-    if _remote_path_exists(sftp, path):
-        _require_remote_directory(sftp, path)
-        return
-
-    try:
-        sftp.mkdir(path)
-    except OSError as exc:
-        raise InvoiceExportConnectionError(
-            "The year directory could not be created on the SFTP server."
-        ) from exc
-
-
 def test_sftp_connection(
     db: Session,
 ) -> SftpInvoiceExportConfiguration:
@@ -325,12 +309,11 @@ def export_invoice_pdf(
         raise InvoiceExportStateError(str(exc)) from exc
 
     configuration = get_sftp_configuration(db)
-    year_directory = str(
-        PurePosixPath(configuration.directory)
-        / str(invoice.issue_date.year)
-    )
+    # Stored directly in the target directory without a subfolder:
+    # SeedDMS deletes imported files from its import folder and fails
+    # for files inside subdirectories.
     remote_path = str(
-        PurePosixPath(year_directory)
+        PurePosixPath(configuration.directory)
         / f"{invoice.invoice_number}.pdf"
     )
     temporary_path = (
@@ -348,10 +331,6 @@ def export_invoice_pdf(
         _require_remote_directory(
             sftp,
             configuration.directory,
-        )
-        _ensure_year_directory(
-            sftp,
-            year_directory,
         )
 
         if _remote_path_exists(sftp, remote_path):
