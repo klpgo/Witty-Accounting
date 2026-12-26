@@ -534,6 +534,16 @@ class GlobalSettings(Base):
         nullable=True,
     )
 
+    # Hinweis an den Rechnungssteller, dass der automatische Abruf seit
+    # mindestens 24 Stunden fehlschlägt (UTC); zurückgesetzt beim nächsten
+    # erfolgreichen Abruf
+    hager_failure_notified_at: Mapped[
+        datetime | None
+    ] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
     # Letzter automatischer Lauf (UTC ohne tzinfo)
     hager_auto_import_last_started_at: Mapped[
         datetime | None

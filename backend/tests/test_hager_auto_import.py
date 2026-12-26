@@ -305,3 +305,129 @@ def test_busy_import_is_recorded_as_error(
     settings = databases.settings(tenant)
     assert settings.hager_auto_import_last_status == STATUS_ERROR
     assert "Another import" in settings.hager_auto_import_last_message
+
+
+# --- Hinweis bei anhaltendem Ausfall -----------------------------------------
+
+NOW_UTC = NOW.astimezone(UTC).replace(tzinfo=None)
+
+
+@pytest.fixture
+def failing_fetch(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    from app.services import billing_email
+
+    def failing_import(db):
+        raise HagerConnectionError("Sign-in page not reachable (HTTP 503).")
+
+    sent: list[dict] = []
+
+    def send_notice(db, *, last_fetch_local, error_message):
+        sent.append(
+            {"last_fetch": last_fetch_local, "error": error_message}
+        )
+
+    monkeypatch.setattr(hager_auto_import, "import_from_hager", failing_import)
+    monkeypatch.setattr(
+        billing_email,
+        "send_hager_fetch_failing_email",
+        send_notice,
+    )
+    monkeypatch.setattr(hager_auto_import, "utc_now", lambda: NOW_UTC)
+
+    return sent
+
+
+def test_notifies_once_after_24_hours_without_success(failing_fetch) -> None:
+    from datetime import timedelta
+
+    tenant = make_tenant(1)
+    databases = TenantDatabases()
+    databases.add(
+        tenant,
+        hager_auto_import_enabled=True,
+        hager_last_successful_fetch_at=NOW_UTC - timedelta(hours=25),
+    )
+
+    hager_auto_import.run_import(tenant, databases.session)
+
+    assert len(failing_fetch) == 1
+    assert failing_fetch[0]["error"] == "Sign-in page not reachable (HTTP 503)."
+    assert databases.settings(tenant).hager_failure_notified_at == NOW_UTC
+
+    # weitere Fehlschläge: keine zweite E-Mail
+    hager_auto_import.run_import(tenant, databases.session)
+    assert len(failing_fetch) == 1
+
+
+def test_no_notice_within_24_hours(failing_fetch) -> None:
+    from datetime import timedelta
+
+    tenant = make_tenant(1)
+    databases = TenantDatabases()
+    databases.add(
+        tenant,
+        hager_auto_import_enabled=True,
+        hager_last_successful_fetch_at=NOW_UTC - timedelta(hours=23),
+    )
+
+    hager_auto_import.run_import(tenant, databases.session)
+
+    assert failing_fetch == []
+    assert databases.settings(tenant).hager_failure_notified_at is None
+
+
+def test_no_notice_without_any_successful_fetch(failing_fetch) -> None:
+    tenant = make_tenant(1)
+    databases = TenantDatabases()
+    databases.add(tenant, hager_auto_import_enabled=True)
+
+    hager_auto_import.run_import(tenant, databases.session)
+
+    assert failing_fetch == []
+
+
+def test_failed_notice_is_retried(
+    failing_fetch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import timedelta
+
+    from app.services import billing_email
+
+    def broken_mail(db, **kwargs):
+        raise RuntimeError("SMTP down")
+
+    monkeypatch.setattr(
+        billing_email,
+        "send_hager_fetch_failing_email",
+        broken_mail,
+    )
+
+    tenant = make_tenant(1)
+    databases = TenantDatabases()
+    databases.add(
+        tenant,
+        hager_auto_import_enabled=True,
+        hager_last_successful_fetch_at=NOW_UTC - timedelta(hours=30),
+    )
+
+    hager_auto_import.run_import(tenant, databases.session)
+
+    settings = databases.settings(tenant)
+    assert settings.hager_failure_notified_at is None
+    assert settings.hager_auto_import_last_status == STATUS_ERROR
+
+
+def test_successful_fetch_resets_notice() -> None:
+    from app.services.hager_sync import record_successful_fetch
+
+    tenant = make_tenant(1)
+    databases = TenantDatabases()
+    databases.add(tenant, hager_failure_notified_at=NOW_UTC)
+
+    with databases.session(tenant) as db:
+        record_successful_fetch(db, NOW_UTC)
+
+    settings = databases.settings(tenant)
+    assert settings.hager_failure_notified_at is None
+    assert settings.hager_last_successful_fetch_at == NOW_UTC

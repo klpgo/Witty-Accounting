@@ -345,7 +345,11 @@ def record_successful_fetch(db: Session, fetched_at: datetime) -> None:
     db.execute(
         update(GlobalSettings)
         .where(GlobalSettings.id == 1)
-        .values(hager_last_successful_fetch_at=fetched_at)
+        .values(
+            hager_last_successful_fetch_at=fetched_at,
+            # nach dem nächsten Ausfall wieder benachrichtigen
+            hager_failure_notified_at=None,
+        )
     )
     db.commit()
     db.expire_all()

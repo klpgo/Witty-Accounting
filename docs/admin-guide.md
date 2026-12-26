@@ -463,6 +463,34 @@ schedule. The administrators' dashboard shows the **Next fetch**, the
 **Last successful fetch**, the **Last automatic fetch** and its **Result**,
 e.g. `3 new, 12 skipped (fetched from 2026-09-26)`.
 
+A failed fetch is simply retried at the next scheduled time; the next
+successful fetch also fetches the sessions missed in between. If no fetch
+(automatic or manual) has succeeded for **24 hours**, Witty sends one email
+to the issuer's email address (**Settings → Invoice issuer**) with the time of
+the last successful fetch and the last error message. Further failures do not
+send more emails until a fetch has succeeded again. No email is sent while
+no fetch has ever succeeded (initial setup).
+
+For external monitoring (e.g. Uptime Kuma), `GET /health` (no sign-in, under
+the tenant's domain) also reports the last successful fetch while the
+automatic fetch is enabled:
+
+```json
+{
+  "status": "ok",
+  "database": "ok",
+  "scheduler": "running",
+  "hager_last_successful_fetch_at": "2026-12-26T10:17:00Z",
+  "hager_fetch_age_minutes": 18
+}
+```
+
+The time is in UTC; both values are `null` while no fetch has succeeded yet.
+With the automatic fetch disabled the two fields are missing. A monitor can
+alert when `hager_fetch_age_minutes` exceeds a limit that is clearly longer
+than the fetch interval (e.g. 720 for a 4-hour interval). Note that
+`/health` always answers with HTTP 200.
+
 ### 3.3 Manual fetch
 
 Under **Data import → Fetch from the Hager Cloud**:

@@ -57,7 +57,12 @@ from app.scheduler import (
     stop_scheduler,
 )
 from app.version import BACKEND_VERSION
-from app.tenancy.registry import tenant_registry
+from app.services.health import hager_fetch_health
+from app.tenancy.registry import (
+    TenantInactiveError,
+    TenantNotFoundError,
+    tenant_registry,
+)
 
 
 setup_logging()
@@ -245,8 +250,27 @@ api_router.include_router(auto_billing_router)
 app.include_router(api_router)
 
 
+def _hager_health(request: Request) -> dict[str, object]:
+    """Alter des letzten Hager-Abrufs für den Mandanten der Domain."""
+    try:
+        tenant = tenant_registry.resolve(request.url.hostname or "")
+    except (TenantNotFoundError, TenantInactiveError):
+        return {}
+
+    try:
+        db = tenant_session_provider.create_session(tenant)
+
+        try:
+            return hager_fetch_health(db) or {}
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Health check: Hager fetch status not readable.")
+        return {"hager": "error"}
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(request: Request) -> dict[str, object]:
     database = "ok"
 
     health_engine = getattr(
@@ -266,11 +290,16 @@ def health() -> dict[str, str]:
         )
         database = "error"
 
-    return {
+    result: dict[str, object] = {
         "status": "ok",
         "database": database,
         "scheduler": "running",
     }
+
+    if database == "ok":
+        result.update(_hager_health(request))
+
+    return result
 
 
 if FRONTEND_DIRECTORY.is_dir():

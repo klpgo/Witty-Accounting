@@ -16,7 +16,7 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 STATUS_RUNNING = "running"
 STATUS_SUCCESS = "success"
 STATUS_ERROR = "error"
+
+# Ohne erfolgreichen Abruf seit so langer Zeit bekommt der Rechnungssteller
+# eine E-Mail (einmal pro Ausfall)
+FAILURE_NOTIFY_AFTER = timedelta(hours=24)
 
 SessionFactory = Callable[[TenantContext], Session]
 Submit = Callable[..., object]
@@ -217,6 +221,61 @@ def summarize(import_result: dict, pricing_result: dict) -> str:
     return f"{', '.join(parts)} (fetched {scope})"
 
 
+def notify_if_failing_too_long(
+    db: Session,
+    *,
+    error_message: str,
+    now: datetime | None = None,
+) -> bool:
+    """
+    Schickt dem Rechnungssteller einmal eine E-Mail, wenn seit mindestens
+    24 Stunden kein Abruf erfolgreich war (manuell oder automatisch).
+    Rückgabe: ob die E-Mail gesendet wurde. Ohne erfolgreichen Abruf
+    überhaupt (Einrichtung) wird nicht benachrichtigt.
+    """
+    from app.services import billing_email
+    from app.services.auto_billing import utc_to_local
+
+    now = now or utc_now()
+    db.expire_all()
+    global_settings = db.get(GlobalSettings, 1)
+
+    if (
+        global_settings is None
+        or global_settings.hager_failure_notified_at is not None
+        or global_settings.hager_last_successful_fetch_at is None
+    ):
+        return False
+
+    last_success = global_settings.hager_last_successful_fetch_at
+
+    if now - last_success < FAILURE_NOTIFY_AFTER:
+        return False
+
+    try:
+        billing_email.send_hager_fetch_failing_email(
+            db,
+            last_fetch_local=utc_to_local(last_success),
+            error_message=error_message,
+        )
+    except Exception as exc:
+        # beim nächsten fehlgeschlagenen Abruf erneut versuchen
+        db.rollback()
+        logger.warning(
+            "Automatic Hager fetch: notice about the outage not sent: %s",
+            exc,
+        )
+        return False
+
+    write_status(db, hager_failure_notified_at=now)
+    logger.warning(
+        "Automatic Hager fetch: no successful fetch since %s, issuer notified",
+        last_success,
+    )
+
+    return True
+
+
 def run_import(
     tenant: TenantContext,
     session_factory: SessionFactory = _default_session_factory,
@@ -271,6 +330,9 @@ def run_import(
             tenant.slug,
             message,
         )
+
+        if status == STATUS_ERROR:
+            notify_if_failing_too_long(db, error_message=message)
     except Exception:
         db.rollback()
         logger.exception(

@@ -1,5 +1,24 @@
 # Release notes
 
+## Unreleased
+
+### Changes
+
+- **Email when the Hager fetch keeps failing.** If no fetch from the Hager
+  Cloud has succeeded for 24 hours, the issuer gets one email with the last
+  successful fetch and the last error message. The next email is sent only
+  after a fetch has succeeded again. See the administrator guide,
+  section 3.2.
+- **`/health` reports the age of the last successful Hager fetch**
+  (`hager_last_successful_fetch_at`, `hager_fetch_age_minutes`) while the
+  automatic fetch is enabled, for monitoring with e.g. Uptime Kuma. In
+  multi-tenant operation the values belong to the tenant of the domain.
+
+### Update
+
+- Migration `f5b7d9f1a3c4`. Run `alembic upgrade head`, in multi-tenant
+  operation `python -m scripts.migrate_tenants`.
+
 ## 2.6.0 2026-12-26
 
 ### Changes

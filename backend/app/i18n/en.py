@@ -103,6 +103,16 @@ MESSAGES: dict[str, str] = {
         "be created as soon as a fetch has succeeded."
     ),
     "billing.never": "never",
+    "hager.failing.subject": "Automatic fetch from the Hager Cloud is failing",
+    "hager.failing.body": (
+        "the automatic fetch of charging sessions from the Hager Cloud has not "
+        "succeeded for more than 24 hours (last successful fetch: "
+        "{last_fetch}).\n\nLast error message: {error}\n\nPlease check the "
+        "credentials under Settings → Hager Cloud or start a fetch manually "
+        "under Data import. Missing charging sessions are fetched with the "
+        "next successful fetch. This message is sent again only after a fetch "
+        "has succeeded."
+    ),
     "billing.drafts.subject": "Automatic billing: invoice drafts for {period}",
     "billing.drafts.body": (
         "{count} invoice drafts were created for the service period {period} "

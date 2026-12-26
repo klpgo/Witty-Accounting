@@ -114,6 +114,16 @@ MESSAGES: dict[str, str] = {
         "Entwürfe werden erstellt, sobald ein Abruf erfolgreich war."
     ),
     "billing.never": "noch nie",
+    "hager.failing.subject": "Automatischer Abruf aus der Hager Cloud schlägt fehl",
+    "hager.failing.body": (
+        "der automatische Abruf der Ladevorgänge aus der Hager Cloud ist seit "
+        "mehr als 24 Stunden nicht gelungen (letzter erfolgreicher Abruf: "
+        "{last_fetch}).\n\nLetzte Fehlermeldung: {error}\n\nBitte die "
+        "Zugangsdaten unter Einstellungen → Hager Cloud prüfen oder unter "
+        "Datenimport einen Abruf von Hand starten. Fehlende Ladevorgänge werden "
+        "beim nächsten erfolgreichen Abruf nachgeholt. Diese Nachricht kommt "
+        "erst wieder, nachdem ein Abruf erfolgreich war."
+    ),
     "billing.drafts.subject": "Automatische Abrechnung: Rechnungsentwürfe für {period}",
     "billing.drafts.body": (
         "für den Leistungszeitraum {period} wurden {count} Rechnungsentwürfe "

@@ -319,6 +319,32 @@ def send_waiting_for_data_email(
     )
 
 
+def send_hager_fetch_failing_email(
+    db: Session,
+    *,
+    last_fetch_local: datetime,
+    error_message: str,
+) -> None:
+    """Hinweis: der automatische Hager-Abruf schlägt seit 24 h fehl."""
+    language = _tenant_language(db)
+    locale = _tenant_locale(db)
+    last_fetch = (
+        f"{locale_format.format_date(last_fetch_local.date(), locale)} "
+        f"{last_fetch_local:%H:%M}"
+    )
+
+    _send_to_issuer(
+        db,
+        subject=translate(language, "hager.failing.subject"),
+        text=translate(
+            language,
+            "hager.failing.body",
+            last_fetch=last_fetch,
+            error=error_message,
+        ),
+    )
+
+
 def send_drafts_created_email(
     db: Session,
     *,
