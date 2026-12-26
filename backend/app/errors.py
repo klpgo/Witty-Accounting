@@ -273,6 +273,15 @@ ERROR_MESSAGES: dict[str, str] = {
     "email.smimeInvoiceFailed": "The invoice could not be signed with S/MIME: {error}",
     "email.pdfUnavailable": "The archived invoice PDF is not available: {error}",
     "email.savedPasswordUnusable": "The saved SMTP password could not be used.",
+    "export.filenameCharacters": "The file name must not contain any of the characters / \\ : * ? \" < > | or control characters.",
+    "export.filenameUnknownPlaceholder": "Unknown placeholder(s) in the file name: {placeholders}. Allowed: {allowed}.",
+    "export.filenameNeedsNumber": "The file name must contain the invoice number placeholder.",
+    "reminder.onlyFinalized": "Only finalized invoices can be reminded.",
+    "reminder.cancellationInvoice": "No reminder can be sent for a cancellation invoice.",
+    "reminder.cancelled": "The invoice has been cancelled or a cancellation is in progress.",
+    "reminder.nothingDue": "The invoice has no amount to be paid.",
+    "reminder.sendFailed": "The payment reminder could not be sent by email.",
+    "reminder.unknownPlaceholder": "Unknown placeholder(s) in the reminder text: {placeholders}. Allowed: {allowed}.",
 
     # Rechnungsarchiv
     "archive.tenantPathInvalid": "The configured tenant path for the invoice archive is invalid.",

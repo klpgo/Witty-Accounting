@@ -245,10 +245,26 @@ Verify the fingerprint independently. Both files must be readable by
 `WITTY_UID`/`WITTY_GID`. Then enter host, port, user and target directory,
 tick **Enable SFTP invoice export** and use **Test connection**.
 
-The PDF is stored directly in the target directory as
-`<invoice number>.pdf`, without a subfolder per year. The target directory
-can therefore be an import folder (e.g. the SeedDMS drop folder) whose
-software deletes the files after import.
+The PDF is stored directly in the target directory, without a subfolder per
+year. The target directory can therefore be an import folder (e.g. the
+SeedDMS drop folder) whose software deletes the files after import.
+
+**File name** sets the name of the exported file (without `.pdf`). Empty means
+`<invoice number>.pdf`. Placeholders:
+
+| Placeholder | English name | Value |
+|---|---|---|
+| `{rechnungsdatum}` | `{invoice_date}` | invoice date as `YYYY-MM-DD` |
+| `{empfaenger}` | `{recipient}` | recipient name as on the invoice |
+| `{rechnungsnummer}` | `{invoice_number}` | invoice number (required) |
+
+Example: `{rechnungsdatum}-{empfaenger}-{rechnungsnummer}` gives
+`2026-12-01-Erika_Mustermann-RE-2026-000001.pdf`. The invoice number is
+required so that every file name is unique. Blanks are replaced by `_`
+(several in a row by a single one), as are characters that are not allowed
+in file names (`/ \ : * ? " < > |`) in the recipient name; those characters
+must not appear in the template itself. The setting applies to
+exports from now on; files already exported keep their name.
 
 ### 2.9 Hager Cloud
 
@@ -649,6 +665,44 @@ together with the next service period, the creation time, the open drafts and
 the list of billing runs. Every service period is billed only once, even after restarts.
 While automatic billing is disabled, nothing is created or finalized
 automatically.
+
+### 5.2 Payment reminders
+
+Witty does not record payments. If a customer has not paid, open the invoice
+and click **Send reminder**. Witty sends a payment reminder by email and asks
+for confirmation first; it also warns if the invoice is not due yet.
+
+- **Text:** **Settings → Payment reminder** holds a subject and text for
+  German and for English invoices. The language of the invoice decides which
+  one is used. Empty fields mean the built-in default text; **Use default
+  text** clears the fields, and the default applies after saving.
+- **Placeholders** are replaced when sending: `{name}` (recipient),
+  `{rechnungsnummer}`, `{rechnungsdatum}`, `{faellig_am}`, `{betrag}` (gross
+  amount with currency), `{link}` (invoice in the portal), `{absender}`
+  (sender name of the mail settings) and `{mahnung_nr}` (number of this
+  reminder: 1, 2, …). The English names `{invoice_number}`, `{invoice_date}`,
+  `{due_date}`, `{amount}`, `{sender}` and `{reminder_number}` work in both
+  languages. Dates and amounts follow the format of the invoice. Saving a
+  text with an unknown placeholder is rejected.
+- **Attachment:** the archived invoice PDF is attached. Customers with
+  portal delivery get only the link. Customers with postal delivery receive
+  the reminder by email as well, as long as an email address is stored.
+- **Possible for** finalized invoices with an amount to pay that have not
+  been cancelled (no cancellation draft either). Cancellation invoices
+  cannot be reminded.
+- **Record:** Witty counts the reminders per invoice. The invoice page shows
+  the number and the time of the last reminder, the invoice list shows
+  *reminded 2×* below the due date. Customers see this for their own
+  invoices too. A reminder that could not be sent is not counted.
+
+The invoice page also shows **Sent by email**: the time of the last
+successful email delivery, automatic or with **Send by email** (customers
+see it too). For invoices delivered by automatic billing before version
+2.6.0, this is the time of finalization; for invoices sent manually before
+2.6.0 the date is not known and the line is missing. The time of the SFTP
+export is shown to administrators only.
+- The email is signed with S/MIME if signing is enabled, like invoice
+  emails.
 
 ---
 

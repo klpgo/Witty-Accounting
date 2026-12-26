@@ -19,6 +19,7 @@ import {
   exportInvoiceSftp,
   regenerateInvoiceDraft,
   sendInvoiceEmail,
+  sendInvoiceReminder,
   type Invoice,
 } from '../api/invoices'
 import { getAccessToken } from '../auth/tokenStorage'
@@ -163,6 +164,11 @@ function InvoiceDetailPage() {
     emailSuccessMessage,
     setEmailSuccessMessage,
   ] = useState<string | null>(null)
+
+  const [
+    isSendingReminder,
+    setIsSendingReminder,
+  ] = useState(false)
 
   const [isExporting, setIsExporting] =
     useState(false)
@@ -539,6 +545,11 @@ function InvoiceDetailPage() {
         invoice.id,
       )
 
+      setInvoice({
+        ...invoice,
+        email_sent_at: result.sent_at,
+      })
+
       setEmailSuccessMessage(
         t(
           isPortalNotification
@@ -570,6 +581,109 @@ function InvoiceDetailPage() {
       )
     } finally {
       setIsSendingEmail(false)
+    }
+  }
+
+  async function handleReminderSend(): Promise<void> {
+    if (
+      !isAdmin ||
+      invoice === null ||
+      recipient === null
+    ) {
+      return
+    }
+
+    const documentNumber =
+      invoice.invoice_number ??
+      `#${invoice.id}`
+
+    const today = new Date()
+    const todayIso =
+      `${today.getFullYear()}-` +
+      `${String(today.getMonth() + 1).padStart(2, '0')}-` +
+      `${String(today.getDate()).padStart(2, '0')}`
+
+    const notYetDue =
+      invoice.due_date !== null &&
+      invoice.due_date >= todayIso
+
+    const confirmed = window.confirm(
+      t('invoiceDetail.reminder.confirm', {
+        number: documentNumber,
+        count: invoice.reminder_count + 1,
+      }) +
+        (notYetDue
+          ? '\n\n' +
+            t('invoiceDetail.reminder.notYetDue', {
+              date: formatDate(invoice.due_date),
+            })
+          : '') +
+        '\n\n' +
+        t('invoiceDetail.email.recipient') +
+        '\n' +
+        `${invoice.recipient_name}\n` +
+        recipient.email,
+    )
+
+    if (!confirmed) {
+      return
+    }
+
+    const accessToken = getAccessToken()
+
+    if (accessToken === null) {
+      signOut()
+
+      navigate('/login', {
+        replace: true,
+      })
+
+      return
+    }
+
+    setEmailErrorMessage(null)
+    setEmailSuccessMessage(null)
+    setIsSendingReminder(true)
+
+    try {
+      const result = await sendInvoiceReminder(
+        accessToken,
+        invoice.id,
+      )
+
+      setInvoice({
+        ...invoice,
+        reminder_count: result.reminder_count,
+        last_reminder_at: result.last_reminder_at,
+      })
+
+      setEmailSuccessMessage(
+        t('invoiceDetail.reminder.sent', {
+          count: result.reminder_count,
+          email: result.recipient_email,
+        }),
+      )
+    } catch (error) {
+      if (
+        error instanceof InvoiceApiError &&
+        error.status === 401
+      ) {
+        signOut()
+
+        navigate('/login', {
+          replace: true,
+        })
+
+        return
+      }
+
+      setEmailErrorMessage(
+        error instanceof Error
+          ? error.message
+          : t('invoiceDetail.reminder.failed'),
+      )
+    } finally {
+      setIsSendingReminder(false)
     }
   }
 
@@ -987,6 +1101,22 @@ function InvoiceDetailPage() {
     canSendInvoiceEmail &&
     recipient.invoice_delivery_email === false
 
+  // Mahnung: nur zu finalisierten, nicht stornierten Rechnungen mit
+  // offenem Betrag; ohne Portal-Zustellung geht das PDF mit
+  const canSendReminder =
+    isAdmin &&
+    recipient !== null &&
+    recipient.email.trim() !== '' &&
+    invoice.status === 'finalized' &&
+    invoice.document_type === 'invoice' &&
+    invoice.cancellation_invoice_id === null &&
+    Number(invoice.total_gross) > 0
+
+  const reminderNeedsPdf =
+    recipient !== null &&
+    (recipient.invoice_delivery_email ||
+      recipient.invoice_delivery_post)
+
   return (
     <div className="page invoice-detail-page">
       <div className="detail-header-actions">
@@ -1050,6 +1180,25 @@ function InvoiceDetailPage() {
               : isPortalDelivery
                 ? t('invoiceDetail.email.sendPortal')
                 : t('invoiceDetail.email.send')}
+          </button>
+        )}
+
+        {canSendReminder && (
+          <button
+            className="button button-secondary"
+            type="button"
+            title={t('invoiceDetail.reminder.hint')}
+            disabled={
+              (reminderNeedsPdf && !hasArchivedPdf) ||
+              isSendingReminder
+            }
+            onClick={() => {
+              void handleReminderSend()
+            }}
+          >
+            {isSendingReminder
+              ? t('invoiceDetail.reminder.sending')
+              : t('invoiceDetail.reminder.send')}
           </button>
         )}
 
@@ -1346,6 +1495,31 @@ function InvoiceDetailPage() {
                 )}
               </dd>
             </div>
+
+            {invoice.email_sent_at !== null && (
+              <div>
+                <dt>{t('invoiceDetail.data.sent')}</dt>
+                <dd>
+                  {formatUtcDateTime(
+                    invoice.email_sent_at,
+                  )}
+                </dd>
+              </div>
+            )}
+
+            {invoice.reminder_count > 0 && (
+              <div>
+                <dt>{t('invoiceDetail.data.reminders')}</dt>
+                <dd>
+                  {t('invoiceDetail.data.remindersValue', {
+                    count: invoice.reminder_count,
+                    date: formatUtcDateTime(
+                      invoice.last_reminder_at,
+                    ),
+                  })}
+                </dd>
+              </div>
+            )}
 
             {isAdmin &&
               invoice.pdf_exported_at !== null && (

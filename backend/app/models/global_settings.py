@@ -230,6 +230,15 @@ class GlobalSettings(Base):
         nullable=True,
     )
 
+    # Dateiname beim SFTP-Export (ohne .pdf), mit Platzhaltern;
+    # None: nur die Rechnungsnummer
+    invoice_export_sftp_filename: Mapped[
+        str | None
+    ] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
     maintenance_mode: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -610,6 +619,28 @@ class GlobalSettings(Base):
     # Stichtag an oder nach diesem Tag liegt
     auto_billing_active_since: Mapped[date | None] = mapped_column(
         Date,
+        nullable=True,
+    )
+
+    # Text der Mahnung (Zahlungserinnerung) je Sprache der Rechnung;
+    # None: eingebauter Standardtext
+    reminder_subject_de: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    reminder_body_de: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    reminder_subject_en: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    reminder_body_en: Mapped[str | None] = mapped_column(
+        Text,
         nullable=True,
     )
 

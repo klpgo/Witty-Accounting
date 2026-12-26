@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
 
@@ -198,6 +199,37 @@ class GlobalSettingsResponse(BaseModel):
     locale: str
     currency: str
     default_language: str
+    # Mahnungstext je Sprache; ohne eigenen Text der Standardtext
+    reminder_subject_de: str | None = None
+    reminder_body_de: str | None = None
+    reminder_subject_en: str | None = None
+    reminder_body_en: str | None = None
+
+    @model_validator(mode="after")
+    def fill_reminder_defaults(self) -> "GlobalSettingsResponse":
+        # Ohne eigenen Text zeigt die Oberfläche den Standardtext, damit der
+        # Administrator ihn als Vorlage anpassen kann
+        from app.services.invoice_reminder import DEFAULT_REMINDER_TEXTS
+
+        for language, (subject, body) in DEFAULT_REMINDER_TEXTS.items():
+            if not (getattr(self, f"reminder_subject_{language}") or "").strip():
+                setattr(self, f"reminder_subject_{language}", subject)
+
+            if not (getattr(self, f"reminder_body_{language}") or "").strip():
+                setattr(self, f"reminder_body_{language}", body)
+
+        return self
+
+
+ReminderSubject = Annotated[
+    str,
+    Field(max_length=255),
+]
+
+ReminderBody = Annotated[
+    str,
+    Field(max_length=10000),
+]
 
 
 class GlobalSettingsUpdate(BaseModel):
@@ -252,6 +284,31 @@ class GlobalSettingsUpdate(BaseModel):
     password_reset_token_expire_minutes: (
         PasswordResetTokenExpireMinutes | None
     ) = None
+    # leer oder null: Standardtext
+    reminder_subject_de: ReminderSubject | None = None
+    reminder_body_de: ReminderBody | None = None
+    reminder_subject_en: ReminderSubject | None = None
+    reminder_body_en: ReminderBody | None = None
+
+    @field_validator(
+        "reminder_subject_de",
+        "reminder_body_de",
+        "reminder_subject_en",
+        "reminder_body_en",
+    )
+    @classmethod
+    def validate_reminder_text(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        from app.services.invoice_reminder import validate_template
+
+        if value is None or not value.strip():
+            return None
+
+        validate_template(value)
+
+        return value.strip()
 
     @field_validator(
         "app_name",

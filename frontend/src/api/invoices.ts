@@ -85,6 +85,11 @@ export interface Invoice {
   cancellation_invoice_id: number | null
   cancellation_invoice_number: string | null
   cancellation_status: string | null
+  // letzter Versand per E-Mail (UTC)
+  email_sent_at: string | null
+  // Mahnungen (Zahlungserinnerungen): Anzahl und letzte (UTC)
+  reminder_count: number
+  last_reminder_at: string | null
   items: InvoiceItem[]
 }
 
@@ -98,6 +103,14 @@ export interface InvoiceInquiryResponse {
 export interface InvoiceEmailResponse {
   recipient_email: string
   subject: string
+  sent_at: string | null
+}
+
+export interface InvoiceReminderResponse {
+  recipient_email: string
+  subject: string
+  reminder_count: number
+  last_reminder_at: string
 }
 
 export interface InvoiceExportResponse {
@@ -243,6 +256,33 @@ export async function downloadInvoicePdf(
   }
 
   return response.blob()
+}
+
+// Mahnung (Zahlungserinnerung) zur Rechnung per E-Mail
+export async function sendInvoiceReminder(
+  accessToken: string,
+  invoiceId: number,
+): Promise<InvoiceReminderResponse> {
+  const response = await fetch(
+    `${API_BASE_URL}/invoices/${invoiceId}/send-reminder`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  )
+
+  if (!response.ok) {
+    throw new InvoiceApiError(
+      await readApiError(response),
+      response.status,
+    )
+  }
+
+  return (
+    await response.json()
+  ) as InvoiceReminderResponse
 }
 
 export async function sendInvoiceEmail(

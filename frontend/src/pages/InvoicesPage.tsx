@@ -16,7 +16,10 @@ import {
 } from '../api/invoices'
 import { getAccessToken } from '../auth/tokenStorage'
 import { useAuth } from '../auth/useAuth'
-import { formatDate } from '../utils/dateFormat'
+import {
+  formatDate,
+  formatUtcDateTime,
+} from '../utils/dateFormat'
 import {
   formatCurrency,
 } from '../utils/numberFormat'
@@ -282,6 +285,20 @@ function InvoicesPage() {
                       <td>
                         {formatDate(
                           invoice.due_date,
+                        )}
+                        {invoice.reminder_count > 0 && (
+                          <span
+                            className="muted invoice-reminder-note"
+                            title={t('invoices.remindedHint', {
+                              date: formatUtcDateTime(
+                                invoice.last_reminder_at,
+                              ),
+                            })}
+                          >
+                            {t('invoices.reminded', {
+                              count: invoice.reminder_count,
+                            })}
+                          </span>
                         )}
                       </td>
 

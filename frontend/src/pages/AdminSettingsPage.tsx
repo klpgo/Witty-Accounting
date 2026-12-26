@@ -24,6 +24,7 @@ import AdminHagerSettingsForm from './AdminHagerSettingsForm'
 import AdminWallboxesForm from './AdminWallboxesForm'
 import AdminRetentionForm from './AdminRetentionForm'
 import AdminAutoBillingForm from './AdminAutoBillingForm'
+import AdminReminderSettingsForm from './AdminReminderSettingsForm'
 import SystemMessage from '../components/SystemMessage'
 
 function normalizeDecimal(value: string): string {
@@ -1200,6 +1201,9 @@ function AdminSettingsPage() {
       )}
       {!isLoading && (
         <AdminAutoBillingForm />
+      )}
+      {!isLoading && (
+        <AdminReminderSettingsForm />
       )}
       {!isLoading && (
         <AdminInvoiceExportSettingsForm />

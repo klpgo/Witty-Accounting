@@ -1319,3 +1319,42 @@ def test_sends_signed_smime_test_even_when_disabled(
     assert smtp.rcpt_tos == [
         "admin@example.test"
     ]
+
+
+def test_records_email_sent_at(
+    database_session: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    invoice = create_finalized_invoice(database_session)
+    archive_invoice(database_session, invoice, tmp_path)
+    monkeypatch.setattr(
+        "app.services.invoice_email.smtplib.SMTP",
+        FakeSMTP,
+    )
+    assert invoice.email_sent_at is None
+
+    result = send_invoice_email(database_session, invoice_id=invoice.id)
+
+    database_session.refresh(invoice)
+    assert result.sent_at is not None
+    assert invoice.email_sent_at == result.sent_at
+
+
+def test_failed_email_does_not_record_sent_at(
+    database_session: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    invoice = create_finalized_invoice(database_session)
+    archive_invoice(database_session, invoice, tmp_path)
+    monkeypatch.setattr(
+        "app.services.invoice_email.smtplib.SMTP",
+        FailingSMTP,
+    )
+
+    with pytest.raises(InvoiceEmailDeliveryError):
+        send_invoice_email(database_session, invoice_id=invoice.id)
+
+    database_session.refresh(invoice)
+    assert invoice.email_sent_at is None

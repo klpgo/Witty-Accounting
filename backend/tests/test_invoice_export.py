@@ -18,8 +18,11 @@ from app.models.invoice import Invoice
 from app.services import invoice_export
 from app.services.invoice_export import (
     InvoiceExportAlreadyExistsError,
+    InvoiceExportFilenameError,
     InvoiceExportStateError,
+    build_export_filename,
     export_invoice_pdf,
+    validate_export_filename_template,
 )
 
 
@@ -315,3 +318,87 @@ def test_rejects_invoice_draft_before_connecting(
             invoice_id=invoice.id,
             admin_user_id=99,
         )
+
+
+def test_exports_with_configured_filename(
+    database_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    archive_root = tmp_path / "archive"
+    monkeypatch.setattr(
+        settings,
+        "invoice_pdf_archive_dir",
+        archive_root,
+    )
+    configure_export(
+        database_session,
+        private_key=tmp_path / "key",
+        known_hosts=tmp_path / "known-hosts",
+    )
+    global_settings = database_session.get(GlobalSettings, 1)
+    assert global_settings is not None
+    global_settings.invoice_export_sftp_filename = (
+        "{rechnungsdatum}-{empfaenger}-{rechnungsnummer}"
+    )
+    database_session.commit()
+
+    invoice, pdf_data = create_invoice_with_archive(
+        database_session,
+        archive_root,
+    )
+    fake_sftp = FakeSFTPClient()
+    monkeypatch.setattr(
+        invoice_export,
+        "open_sftp_connection",
+        lambda configuration: (FakeSSHClient(), fake_sftp),
+    )
+
+    result = export_invoice_pdf(
+        database_session,
+        invoice_id=invoice.id,
+        admin_user_id=1,
+    )
+
+    remote_path = "/exports/2026-08-16-Test_Empfänger-RE-2026-000001.pdf"
+    assert result.remote_path == remote_path
+    assert fake_sftp.files == {remote_path: pdf_data}
+
+
+def test_builds_safe_export_filename() -> None:
+    invoice = Invoice(
+        invoice_number="RE-2026-000007",
+        recipient_name="  Müller / Schmidt:  GmbH  ",
+        issue_date=date(2026, 12, 1),
+    )
+
+    assert build_export_filename(invoice, None) == "RE-2026-000007.pdf"
+    assert build_export_filename(
+        invoice,
+        "{invoice_date}-{recipient}-{invoice_number}",
+    ) == "2026-12-01-Müller_Schmidt_GmbH-RE-2026-000007.pdf"
+
+
+def test_validates_export_filename_template() -> None:
+    validate_export_filename_template("Rechnung {rechnungsnummer}")
+
+    for template in (
+        "{rechnungsdatum}",
+        "{name}-{rechnungsnummer}",
+        "a\\{rechnungsnummer}",
+    ):
+        with pytest.raises(InvoiceExportFilenameError):
+            validate_export_filename_template(template)
+
+
+def test_export_filename_replaces_blanks_in_template() -> None:
+    invoice = Invoice(
+        invoice_number="RE-2026-000008",
+        recipient_name="Erika  Mustermann",
+        issue_date=date(2026, 12, 1),
+    )
+
+    assert build_export_filename(
+        invoice,
+        "Rechnung {rechnungsnummer} {empfaenger}",
+    ) == "Rechnung_RE-2026-000008_Erika_Mustermann.pdf"

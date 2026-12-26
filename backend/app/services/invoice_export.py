@@ -2,7 +2,9 @@ from dataclasses import dataclass
 from datetime import datetime
 import errno
 from pathlib import Path, PurePosixPath
+import re
 import stat
+import unicodedata
 from uuid import uuid4
 
 import paramiko
@@ -17,6 +19,108 @@ from app.services.invoice_archive import (
     get_archived_invoice_pdf,
 )
 from app.utils.utc import utc_now
+
+
+# Dateiname beim Export: Platzhalter je Schlüssel deutsch und englisch;
+# ".pdf" wird angehängt
+EXPORT_FILENAME_PLACEHOLDERS: dict[str, tuple[str, str]] = {
+    "invoice_date": ("rechnungsdatum", "invoice_date"),
+    "recipient": ("empfaenger", "recipient"),
+    "invoice_number": ("rechnungsnummer", "invoice_number"),
+}
+
+DEFAULT_EXPORT_FILENAME = "{rechnungsnummer}"
+
+_EXPORT_NAME_TO_KEY: dict[str, str] = {
+    name: key
+    for key, names in EXPORT_FILENAME_PLACEHOLDERS.items()
+    for name in names
+}
+
+_FILENAME_PLACEHOLDER = re.compile(r"\{([A-Za-z_]+)\}")
+
+# in Dateinamen unter Windows, Linux oder SeedDMS problematisch
+_UNSAFE_FILENAME_CHARACTERS = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
+
+MAX_RECIPIENT_LENGTH = 100
+
+
+class InvoiceExportFilenameError(ValueError):
+    """Die Vorlage für den Dateinamen ist ungültig."""
+
+
+def validate_export_filename_template(template: str) -> None:
+    if _UNSAFE_FILENAME_CHARACTERS.search(template):
+        raise InvoiceExportFilenameError(
+            "The file name must not contain any of the characters "
+            "/ \\ : * ? \" < > | or control characters."
+        )
+
+    names = _FILENAME_PLACEHOLDER.findall(template)
+    unknown = sorted(
+        {name for name in names if name not in _EXPORT_NAME_TO_KEY}
+    )
+
+    if unknown:
+        placeholders = ", ".join("{" + name + "}" for name in unknown)
+        allowed = ", ".join(
+            "{" + name + "}" for name in sorted(_EXPORT_NAME_TO_KEY)
+        )
+
+        raise InvoiceExportFilenameError(
+            "Unknown placeholder(s) in the file name: "
+            f"{placeholders}. Allowed: {allowed}."
+        )
+
+    # Die Rechnungsnummer macht den Namen eindeutig
+    if not any(
+        _EXPORT_NAME_TO_KEY[name] == "invoice_number" for name in names
+    ):
+        raise InvoiceExportFilenameError(
+            "The file name must contain the invoice number placeholder."
+        )
+
+
+def _safe_filename_part(value: str) -> str:
+    """Unzulässige Zeichen und Leerzeichen durch "_" ersetzen."""
+    value = unicodedata.normalize("NFC", value)
+    value = _UNSAFE_FILENAME_CHARACTERS.sub("_", value)
+
+    # Leerzeichen werden zu "_", mehrere "_" zu einem
+    return re.sub(r"[\s_]+", "_", value).strip("_")
+
+
+def build_export_filename(
+    invoice: Invoice,
+    template: str | None,
+) -> str:
+    """Dateiname des exportierten PDFs, z. B. 2026-12-01-Name-RE-1.pdf."""
+    template = (template or "").strip() or DEFAULT_EXPORT_FILENAME
+
+    values = {
+        "invoice_date": (
+            invoice.issue_date.isoformat()
+            if invoice.issue_date is not None
+            else ""
+        ),
+        "recipient": _safe_filename_part(
+            invoice.recipient_name or ""
+        )[:MAX_RECIPIENT_LENGTH].strip(),
+        "invoice_number": _safe_filename_part(
+            invoice.invoice_number or ""
+        ),
+    }
+
+    def replace(match: re.Match[str]) -> str:
+        key = _EXPORT_NAME_TO_KEY.get(match.group(1))
+
+        return values[key] if key is not None else match.group(0)
+
+    stem = _safe_filename_part(
+        _FILENAME_PLACEHOLDER.sub(replace, template)
+    ).strip("_.")
+
+    return f"{stem or values['invoice_number']}.pdf"
 
 
 class InvoiceExportError(Exception):
@@ -62,6 +166,7 @@ class SftpInvoiceExportConfiguration:
     private_key_path: Path
     known_hosts_path: Path
     timeout_seconds: float
+    filename_template: str | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +272,9 @@ def get_sftp_configuration(
         timeout_seconds=(
             settings
             .invoice_export_sftp_timeout_seconds
+        ),
+        filename_template=(
+            global_settings.invoice_export_sftp_filename
         ),
     )
 
@@ -314,7 +422,10 @@ def export_invoice_pdf(
     # for files inside subdirectories.
     remote_path = str(
         PurePosixPath(configuration.directory)
-        / f"{invoice.invoice_number}.pdf"
+        / build_export_filename(
+            invoice,
+            configuration.filename_template,
+        )
     )
     temporary_path = (
         f"{remote_path}.part-{uuid4().hex}"

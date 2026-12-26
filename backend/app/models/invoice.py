@@ -297,6 +297,27 @@ class Invoice(Base):
         nullable=True,
     )
 
+    # Letzter Versand der Rechnung per E-Mail (UTC), automatisch oder über
+    # "Per E-Mail senden"
+    email_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    # Zahlungserinnerungen (Mahnungen): Anzahl und Zeitpunkt der letzten
+    # (UTC)
+    reminder_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    last_reminder_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
     user = relationship(
         "User",
         back_populates="invoices",

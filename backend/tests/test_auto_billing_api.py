@@ -195,6 +195,42 @@ def test_admin_sees_notification_error(client: TestClient, db: Session) -> None:
     assert detail["notification_error"] == "internal detail"
 
 
+def test_customer_sees_sending_and_reminders_but_not_export(
+    client: TestClient,
+    db: Session,
+) -> None:
+    from datetime import datetime
+
+    from app.models.invoice import Invoice
+
+    customer = add_customer(db, "a")
+    invoice_id = make_draft(db, customer, review=True)
+    invoice = db.get(Invoice, invoice_id)
+    assert invoice is not None
+    invoice.email_sent_at = datetime(2026, 12, 2, 9, 0)
+    invoice.reminder_count = 1
+    invoice.last_reminder_at = datetime(2026, 12, 20, 9, 0)
+    invoice.pdf_exported_at = datetime(2026, 12, 2, 9, 5)
+    invoice.pdf_exported_by_user_id = 1
+    invoice.pdf_export_remote_path = "/exports/RE-1.pdf"
+    db.commit()
+
+    admin_view = client.get(f"/api/invoices/{invoice_id}").json()
+    assert admin_view["pdf_export_remote_path"] == "/exports/RE-1.pdf"
+
+    as_user(customer)
+    for body in (
+        client.get(f"/api/invoices/{invoice_id}").json(),
+        client.get("/api/invoices").json()[0],
+    ):
+        assert body["email_sent_at"] == "2026-12-02T09:00:00"
+        assert body["reminder_count"] == 1
+        assert body["last_reminder_at"] == "2026-12-20T09:00:00"
+        assert body["pdf_exported_at"] is None
+        assert body["pdf_exported_by_user_id"] is None
+        assert body["pdf_export_remote_path"] is None
+
+
 def test_draft_pdf(client: TestClient, db: Session) -> None:
     owner = add_customer(db, "a")
     other = add_customer(db, "b")

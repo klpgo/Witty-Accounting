@@ -41,6 +41,7 @@ from app.schemas.invoice import (
     InvoiceDraftCreate,
     InvoiceDraftRegenerate,
     InvoiceEmailResponse,
+    InvoiceReminderResponse,
     InvoiceRegenerateResponse,
     InvoiceFinalizeRequest,
     InvoiceInquiryResponse,
@@ -113,6 +114,7 @@ from app.services.invoice_email import (
     InvoiceEmailStateError,
     send_invoice_email,
 )
+from app.services.invoice_reminder import send_invoice_reminder
 from app.services.invoice_export import (
     InvoiceExportAlreadyExistsError,
     InvoiceExportConfigurationError,
@@ -170,8 +172,12 @@ def build_invoice_response(
         updates["review_contact_email"] = notification_address(db)
 
     if not is_admin:
-        # technische Fehlermeldungen nur für Administratoren
+        # technische Fehlermeldungen und den SFTP-Export nur für
+        # Administratoren
         updates["notification_error"] = None
+        updates["pdf_exported_at"] = None
+        updates["pdf_exported_by_user_id"] = None
+        updates["pdf_export_remote_path"] = None
 
     original = invoice.original_invoice
 
@@ -959,6 +965,7 @@ def send_invoice_by_email(
                 result.recipient_email
             ),
             subject=result.subject,
+            sent_at=result.sent_at,
         )
 
     except InvoiceEmailNotFoundError as exc:
@@ -989,6 +996,56 @@ def send_invoice_by_email(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/{invoice_id}/send-reminder",
+    response_model=InvoiceReminderResponse,
+    dependencies=[Depends(require_admin)],
+)
+def send_invoice_reminder_by_email(
+    invoice_id: int,
+    db: Annotated[
+        Session,
+        Depends(get_db),
+    ],
+) -> InvoiceReminderResponse:
+    """Mahnung (Zahlungserinnerung) zur Rechnung per E-Mail senden."""
+    try:
+        result = send_invoice_reminder(
+            db,
+            invoice_id=invoice_id,
+        )
+    except InvoiceEmailNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (
+        InvoiceEmailStateError,
+        InvoiceEmailRecipientError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except InvoiceEmailConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+    except InvoiceEmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return InvoiceReminderResponse(
+        recipient_email=result.recipient_email,
+        subject=result.subject,
+        reminder_count=result.reminder_count,
+        last_reminder_at=result.last_reminder_at,
+    )
 
 
 @router.post(

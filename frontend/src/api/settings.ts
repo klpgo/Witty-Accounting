@@ -48,6 +48,11 @@ export interface GlobalSettings {
   locale: string
   currency: string
   default_language: string
+  // Mahnungstext je Sprache (ohne eigenen Text: Standardtext)
+  reminder_subject_de: string
+  reminder_body_de: string
+  reminder_subject_en: string
+  reminder_body_en: string
 }
 
 export interface GlobalSettingsUpdate {
@@ -84,6 +89,11 @@ export interface GlobalSettingsUpdate {
   locale?: string
   currency?: string
   default_language?: string
+  // leer oder null: Standardtext
+  reminder_subject_de?: string | null
+  reminder_body_de?: string | null
+  reminder_subject_en?: string | null
+  reminder_body_en?: string | null
 }
 
 export interface SmtpSettings {
@@ -137,6 +147,8 @@ export interface InvoiceExportSettings {
   port: number
   username: string | null
   directory: string | null
+  // Dateiname ohne .pdf, mit Platzhaltern
+  filename_template: string
   private_key_configured: boolean
   known_hosts_configured: boolean
 }
@@ -147,6 +159,8 @@ export interface InvoiceExportSettingsUpdate {
   port?: number
   username?: string
   directory?: string
+  // leer oder null: nur die Rechnungsnummer
+  filename_template?: string | null
 }
 
 export interface InvoiceExportTestResponse {

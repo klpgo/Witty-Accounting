@@ -57,6 +57,7 @@ from app.services.invoice_email import (
     send_smtp_test_email,
 )
 from app.services.invoice_export import (
+    DEFAULT_EXPORT_FILENAME,
     InvoiceExportConfigurationError,
     InvoiceExportConnectionError,
     invoice_export_secret_status,
@@ -123,6 +124,10 @@ def build_invoice_export_settings_response(
         directory=(
             global_settings
             .invoice_export_sftp_directory
+        ),
+        filename_template=(
+            global_settings.invoice_export_sftp_filename
+            or DEFAULT_EXPORT_FILENAME
         ),
         private_key_configured=(
             private_key_configured
@@ -418,6 +423,9 @@ def update_invoice_export_settings(
         ),
         "directory": (
             "invoice_export_sftp_directory"
+        ),
+        "filename_template": (
+            "invoice_export_sftp_filename"
         ),
     }
 

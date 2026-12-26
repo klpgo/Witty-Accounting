@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
 import smtplib
@@ -11,6 +12,7 @@ from app.config import settings
 from app.i18n import bilingual_subject, bilingual_text, translate
 from app.models.invoice import Invoice
 from app.models.global_settings import GlobalSettings
+from app.utils.utc import utc_now
 from app.services.invoice_archive import (
     InvoiceArchiveError,
     get_archived_invoice_pdf,
@@ -62,6 +64,7 @@ class InvoiceEmailDeliveryError(
 class InvoiceEmailResult:
     recipient_email: str
     subject: str
+    sent_at: datetime | None = None
 
 @dataclass(frozen=True)
 class SmtpTestEmailResult:
@@ -714,7 +717,13 @@ def send_invoice_email(
         ),
     )
 
+    # Versanddatum (letzter Versand), für Kunden sichtbar
+    sent_at = utc_now()
+    invoice.email_sent_at = sent_at
+    db.commit()
+
     return InvoiceEmailResult(
         recipient_email=recipient_email,
         subject=str(message["Subject"]),
+        sent_at=sent_at,
     )

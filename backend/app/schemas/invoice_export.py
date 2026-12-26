@@ -24,6 +24,10 @@ SftpDirectory = Annotated[
     str,
     Field(min_length=1, max_length=1024),
 ]
+SftpFilename = Annotated[
+    str,
+    Field(max_length=200),
+]
 
 
 class InvoiceExportSettingsResponse(BaseModel):
@@ -32,6 +36,8 @@ class InvoiceExportSettingsResponse(BaseModel):
     port: int
     username: str | None
     directory: str | None
+    # Dateiname ohne .pdf, mit Platzhaltern
+    filename_template: str
     private_key_configured: bool
     known_hosts_configured: bool
 
@@ -42,6 +48,34 @@ class InvoiceExportSettingsUpdate(BaseModel):
     port: SftpPort | None = None
     username: SftpUsername | None = None
     directory: SftpDirectory | None = None
+    # leer oder null: nur die Rechnungsnummer
+    filename_template: SftpFilename | None = None
+
+    @field_validator("filename_template")
+    @classmethod
+    def validate_filename_template(
+        cls,
+        value: str | None,
+    ) -> str | None:
+        from app.services.invoice_export import (
+            DEFAULT_EXPORT_FILENAME,
+            validate_export_filename_template,
+        )
+
+        if value is None:
+            return None
+
+        value = value.strip()
+
+        if value.lower().endswith(".pdf"):
+            value = value[:-4].rstrip()
+
+        if not value or value == DEFAULT_EXPORT_FILENAME:
+            return None
+
+        validate_export_filename_template(value)
+
+        return value
 
     @field_validator(
         "enabled",

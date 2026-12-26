@@ -30,10 +30,19 @@ from app.services.invoice_email import (
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 
+from app.services.invoice_reminder import DEFAULT_REMINDER_TEXTS
 from app.services.smtp_secret import (
     decrypt_smime_password,
     decrypt_smtp_password,
 )
+
+# Ohne eigenen Mahnungstext liefert die API den Standardtext
+DEFAULT_REMINDER_FIELDS = {
+    f"reminder_{part}_{language}": text
+    for language, texts in DEFAULT_REMINDER_TEXTS.items()
+    for part, text in zip(("subject", "body"), texts)
+}
+
 
 @pytest.fixture
 def database_session() -> Generator[
@@ -278,6 +287,7 @@ def test_reads_invoice_export_settings_and_secret_status(
         "port": 2222,
         "username": "witty-export",
         "directory": "/invoices",
+        "filename_template": "{rechnungsnummer}",
         "private_key_configured": True,
         "known_hosts_configured": True,
     }
@@ -419,6 +429,7 @@ def test_reads_admin_settings(
         "currency": "EUR",
         "default_language": "de",
         "vat_enabled": True,
+        **DEFAULT_REMINDER_FIELDS,
     }
 
 
@@ -487,6 +498,7 @@ def test_updates_admin_settings(
         "currency": "EUR",
         "default_language": "de",
         "vat_enabled": True,
+        **DEFAULT_REMINDER_FIELDS,
     }
 
     database_session.refresh(global_settings)
@@ -1528,3 +1540,122 @@ def test_default_language_is_updated_and_public(
     assert response.status_code == 200
     assert response.json()["default_language"] == "en"
     assert client.get("/api/settings/public").json()["default_language"] == "en"
+
+
+def test_reminder_texts_fall_back_to_default(
+    admin_client: TestClient,
+    database_session: Session,
+) -> None:
+    add_global_settings(database_session)
+
+    response = admin_client.patch(
+        "/api/settings",
+        json={
+            "reminder_subject_de": "  Erinnerung {rechnungsnummer}  ",
+            "reminder_body_de": "Hallo {name},\nbitte {betrag} zahlen.\n",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reminder_subject_de"] == "Erinnerung {rechnungsnummer}"
+    assert body["reminder_body_de"] == "Hallo {name},\nbitte {betrag} zahlen."
+    assert body["reminder_subject_en"] == (
+        DEFAULT_REMINDER_FIELDS["reminder_subject_en"]
+    )
+
+    # leer: wieder der Standardtext
+    response = admin_client.patch(
+        "/api/settings",
+        json={"reminder_subject_de": "", "reminder_body_de": None},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reminder_subject_de"] == (
+        DEFAULT_REMINDER_FIELDS["reminder_subject_de"]
+    )
+
+    database_session.expire_all()
+    stored = database_session.get(GlobalSettings, 1)
+    assert stored is not None
+    assert stored.reminder_subject_de is None
+    assert stored.reminder_body_de is None
+
+
+def test_rejects_unknown_reminder_placeholder(
+    admin_client: TestClient,
+    database_session: Session,
+) -> None:
+    add_global_settings(database_session)
+
+    response = admin_client.patch(
+        "/api/settings",
+        json={"reminder_body_en": "Dear {customer}, please pay {amount}."},
+    )
+
+    assert response.status_code == 422
+    assert "{customer}" in response.text
+
+    database_session.expire_all()
+    stored = database_session.get(GlobalSettings, 1)
+    assert stored is not None
+    assert stored.reminder_body_en is None
+
+
+def test_updates_invoice_export_filename_template(
+    admin_client: TestClient,
+    database_session: Session,
+) -> None:
+    add_global_settings(database_session)
+
+    response = admin_client.patch(
+        "/api/settings/invoice-export",
+        json={
+            "filename_template": (
+                " {rechnungsdatum}-{empfaenger}-{rechnungsnummer}.pdf "
+            ),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["filename_template"] == (
+        "{rechnungsdatum}-{empfaenger}-{rechnungsnummer}"
+    )
+
+    response = admin_client.patch(
+        "/api/settings/invoice-export",
+        json={"filename_template": ""},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["filename_template"] == "{rechnungsnummer}"
+
+    database_session.expire_all()
+    stored = database_session.get(GlobalSettings, 1)
+    assert stored is not None
+    assert stored.invoice_export_sftp_filename is None
+
+
+@pytest.mark.parametrize(
+    ("template", "code"),
+    [
+        ("{rechnungsdatum}-{empfaenger}", "export.filenameNeedsNumber"),
+        ("{kunde}-{rechnungsnummer}", "export.filenameUnknownPlaceholder"),
+        ("rechnungen/{rechnungsnummer}", "export.filenameCharacters"),
+    ],
+)
+def test_rejects_invalid_invoice_export_filename_template(
+    admin_client: TestClient,
+    database_session: Session,
+    template: str,
+    code: str,
+) -> None:
+    add_global_settings(database_session)
+
+    response = admin_client.patch(
+        "/api/settings/invoice-export",
+        json={"filename_template": template},
+    )
+
+    assert response.status_code == 422
+    assert code in response.text

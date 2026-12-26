@@ -44,6 +44,14 @@ class InvoiceFinalizeRequest(BaseModel):
 class InvoiceEmailResponse(BaseModel):
     recipient_email: str
     subject: str
+    sent_at: datetime | None = None
+
+
+class InvoiceReminderResponse(BaseModel):
+    recipient_email: str
+    subject: str
+    reminder_count: int
+    last_reminder_at: datetime
 
 
 class InvoiceItemResponse(BaseModel):
@@ -134,6 +142,12 @@ class InvoiceResponse(BaseModel):
     # Kontaktadresse für Nachfragen zum Entwurf (nur bei Entwürfen zur
     # Prüfung gesetzt)
     review_contact_email: str | None = None
+
+    # letzter Versand per E-Mail (UTC)
+    email_sent_at: datetime | None = None
+    # Mahnungen (Zahlungserinnerungen): Anzahl und letzte (UTC)
+    reminder_count: int = 0
+    last_reminder_at: datetime | None = None
 
     # Verknüpfung Rechnung <-> Storno (für Übersicht und Detailseite).
     # Bei einer Stornorechnung: Nummer der stornierten Rechnung.

@@ -18,6 +18,35 @@ import { useTranslation } from '../i18n/useTranslation'
 import SystemMessage from '../components/SystemMessage'
 
 
+// Vorschau des Dateinamens mit Beispielwerten (die Prüfung macht das
+// Backend)
+const EXAMPLE_VALUES: Record<string, string> = {
+  rechnungsdatum: '2026-12-01',
+  invoice_date: '2026-12-01',
+  empfaenger: 'Erika Mustermann',
+  recipient: 'Erika Mustermann',
+  rechnungsnummer: 'RE-2026-000001',
+  invoice_number: 'RE-2026-000001',
+}
+
+function exampleFilename(template: string): string {
+  let stem = template.trim().replace(/\.pdf$/i, '').trim()
+
+  if (stem === '') {
+    stem = '{rechnungsnummer}'
+  }
+
+  // wie im Backend: Leerzeichen zu "_", mehrere "_" zu einem
+  return (
+    stem
+      .replace(/\{([A-Za-z_]+)\}/g, (placeholder, name: string) =>
+        EXAMPLE_VALUES[name] ?? placeholder,
+      )
+      .replace(/[\s_]+/g, '_')
+      .replace(/^[_.]+|[_.]+$/g, '') + '.pdf'
+  )
+}
+
 function AdminInvoiceExportSettingsForm() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -28,6 +57,8 @@ function AdminInvoiceExportSettingsForm() {
   const [port, setPort] = useState('22')
   const [username, setUsername] = useState('')
   const [directory, setDirectory] = useState('')
+  const [filenameTemplate, setFilenameTemplate] =
+    useState('')
   const [privateKeyConfigured, setPrivateKeyConfigured] =
     useState(false)
   const [knownHostsConfigured, setKnownHostsConfigured] =
@@ -51,6 +82,7 @@ function AdminInvoiceExportSettingsForm() {
     port: number
     username: string | null
     directory: string | null
+    filename_template: string
     private_key_configured: boolean
     known_hosts_configured: boolean
   }): void => {
@@ -59,6 +91,7 @@ function AdminInvoiceExportSettingsForm() {
     setPort(String(settings.port))
     setUsername(settings.username ?? '')
     setDirectory(settings.directory ?? '')
+    setFilenameTemplate(settings.filename_template)
     setPrivateKeyConfigured(
       settings.private_key_configured,
     )
@@ -194,6 +227,8 @@ function AdminInvoiceExportSettingsForm() {
             port: portNumber,
             username: normalizedUsername,
             directory: normalizedDirectory,
+            filename_template:
+              filenameTemplate.trim() || null,
           },
         )
 
@@ -369,6 +404,27 @@ function AdminInvoiceExportSettingsForm() {
               }}
               required
             />
+          </label>
+
+          <label className="form-field settings-wide-field">
+            <span>{t('settings.export.filename')}</span>
+            <input
+              type="text"
+              value={filenameTemplate}
+              maxLength={200}
+              placeholder="{rechnungsnummer}"
+              onChange={(event) => {
+                setFilenameTemplate(event.target.value)
+              }}
+            />
+            <small className="form-hint">
+              {t('settings.export.filenameHint')}
+            </small>
+            <small className="form-hint">
+              {t('settings.export.filenameExample', {
+                example: exampleFilename(filenameTemplate),
+              })}
+            </small>
           </label>
         </div>
 

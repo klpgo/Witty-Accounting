@@ -1666,6 +1666,7 @@ def test_sends_invoice_email(
         "subject": (
             "Rechnung RE-2026-000001"
         ),
+        "sent_at": None,
     }
 
     assert captured_invoice_ids == [42]
@@ -1737,6 +1738,66 @@ def test_maps_invoice_email_errors(
 
     assert response.status_code == expected_status
     assert response.json()["detail"] == message
+
+
+def test_sends_invoice_reminder(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime as _datetime
+
+    from app.services.invoice_reminder import InvoiceReminderResult
+
+    def fake_send_invoice_reminder(
+        db: Session,
+        *,
+        invoice_id: int,
+    ) -> InvoiceReminderResult:
+        del db
+        assert invoice_id == 42
+
+        return InvoiceReminderResult(
+            recipient_email="billing@example.com",
+            subject="Zahlungserinnerung zur Rechnung RE-2026-000001",
+            reminder_count=2,
+            last_reminder_at=_datetime(2026, 12, 23, 8, 30),
+        )
+
+    monkeypatch.setattr(
+        "app.api.routes.invoices.send_invoice_reminder",
+        fake_send_invoice_reminder,
+    )
+
+    response = client.post("/api/invoices/42/send-reminder")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "recipient_email": "billing@example.com",
+        "subject": "Zahlungserinnerung zur Rechnung RE-2026-000001",
+        "reminder_count": 2,
+        "last_reminder_at": "2026-12-23T08:30:00",
+    }
+
+
+def test_maps_invoice_reminder_state_error(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing(db: Session, *, invoice_id: int) -> None:
+        del db, invoice_id
+        raise InvoiceEmailStateError(
+            "No reminder can be sent for a cancellation invoice."
+        )
+
+    monkeypatch.setattr(
+        "app.api.routes.invoices.send_invoice_reminder",
+        failing,
+    )
+
+    response = client.post("/api/invoices/42/send-reminder")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "reminder.cancellationInvoice"
 
 
 def test_lists_invoices_newest_first(

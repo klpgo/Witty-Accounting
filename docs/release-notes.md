@@ -1,5 +1,38 @@
 # Release notes
 
+## 2.6.0 2026-12-23
+
+### Changes
+
+- **Payment reminders.** On the detail page of a finalized invoice,
+  administrators can send a payment reminder by email (**Send reminder**).
+  Subject and text are set per invoice language under **Settings → Payment
+  reminder**, with placeholders for recipient, invoice number, dates, amount,
+  portal link and the number of the reminder; without own text a default
+  text is used. The invoice PDF is attached (portal customers get the link).
+  Witty counts the reminders; number and date appear on the invoice page and
+  in the invoice list, for the customer as well. See the administrator
+  guide, section 5.2.
+- **Send date on the invoice page.** The invoice page shows when the invoice
+  was last sent by email (automatically or manually); customers see it too.
+  Invoices already delivered by automatic billing get their finalization
+  time; for invoices sent manually before this version the date is unknown.
+- **The SFTP export is no longer visible to customers**, not even in the
+  API response.
+- **Configurable file name for the SFTP export**, with placeholders for
+  invoice date (`YYYY-MM-DD`), recipient and invoice number, e.g.
+  `{rechnungsdatum}-{empfaenger}-{rechnungsnummer}` →
+  `2026-12-01-Erika_Mustermann-RE-2026-000001.pdf` (blanks become `_`).
+  Without a setting the name stays `<invoice number>.pdf`. See the administrator guide,
+  section 2.8.
+
+### Update
+
+- Migrations `c2e4a6b8d0f1` (reminder count per invoice and reminder texts
+  in the settings), `d3f5b7c9e1a2` (file name of the SFTP export) and
+  `e4a6c8e0f2b3` (send date of invoices). Run `alembic upgrade head`, in multi-tenant operation
+  `python -m scripts.migrate_tenants`.
+
 ## 2.5.2 2026-12-08
 
 ### Fixes
